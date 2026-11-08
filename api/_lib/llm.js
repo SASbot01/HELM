@@ -17,8 +17,9 @@
 // Para cambiar de modelo local: `ollama pull <modelo>` y ajustar HELM_LLM_MODEL.
 import { supabase } from '../lib/supabase.js'
 import { claudeTurno, getIaConfig, verificarClave, probarClave, MODELO_POR_DEFECTO, MODELOS_CLAUDE } from './anthropic.js'
-import { pagaConCreditos, iaDeLaCasa, claveHelm } from './creditos.js'
+import { pagaConCreditos, iaDeLaCasa, claveHelm, claveClaudeDeAgencia } from './creditos.js'
 import { blindarEntrada } from './blindaje.js'
+import { agenciaDe } from './access.js'
 
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://127.0.0.1:11434'
 const MODEL = process.env.HELM_LLM_MODEL || 'qwen2.5:14b-instruct'
@@ -97,10 +98,15 @@ export async function proveedorDe(clientId) {
     } else if (await iaDeLaCasa(clientId) && await claveHelmViva()) {
       // La agencia de la casa (sin_cobro): la clave genérica de HELM, sin cobro.
       valor = { tipo: 'claude', apiKey: claveHelm(), model: cfg.model || MODELO_POR_DEFECTO }
-    } else if (await pagaConCreditos(clientId)) {
-      // Sin clave propia, el perfil de una agencia que paga con créditos usa
-      // la clave de HELM, y cada respuesta se le descuenta (./creditos.js).
-      valor = { tipo: 'claude', apiKey: claveHelm(), model: cfg.model || MODELO_POR_DEFECTO }
+    } else {
+      // Licencia anual + «trae tu propia clave»: sin clave propia del perfil, se
+      // usa la clave de Claude de SU AGENCIA y la agencia paga su consumo a
+      // Anthropic. Sin ella, el modelo local (o, si se reactivara el cobro por
+      // uso con HELM_COBRO_POR_USO=1, la clave de HELM descontando créditos).
+      const agenciaId = await agenciaDe(clientId)
+      const claveAg = agenciaId ? await claveClaudeDeAgencia(agenciaId) : ''
+      if (claveAg) valor = { tipo: 'claude', apiKey: claveAg, model: cfg.model || MODELO_POR_DEFECTO }
+      else if (await pagaConCreditos(clientId)) valor = { tipo: 'claude', apiKey: claveHelm(), model: cfg.model || MODELO_POR_DEFECTO }
     }
   } catch {
     // Si Supabase no contesta, el perfil no se queda sin IA: sigue el local.
