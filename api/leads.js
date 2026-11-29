@@ -48,6 +48,13 @@ const ETAPA_PIDIO_ACCESO = 'pidio_acceso'
 const ETAPA_ACCESO_DADO = 'acceso_dado'
 const ETAPA_ENTRADA = 'lead_nuevo'
 
+// Lo que vale de entrada, en euros, cada lead nuevo de HELM Academy: el «Valor
+// potencial (€)» de su ficha (crm_contacts.deal_value), que el tablero suma por
+// columna. La cifra la fijó Alex (29-nov-2026) y se cambia aquí, en este único
+// sitio. Solo se pone al crear el contacto: a quien ya estaba no se le toca el
+// valor que tenga, porque el equipo puede haberlo cambiado a mano.
+const VALOR_LEAD_SCHOOL = 1500
+
 // Las líneas que el navegador puede pedir que se añadan a la ficha. Son fijas:
 // si el texto viniera libre, cualquiera con su ficha podría escribir lo que
 // quisiera en las notas que lee el comercial.
@@ -521,6 +528,7 @@ async function school(b, { ip } = {}) {
     ...(extra.telefono ? { phone: extra.telefono } : {}),
     source: 'HELM Academy', notes: `${linea}\n${LINEA_PROMESA}`,
     pipeline_id: school.id, status: etapa,
+    deal_value: VALOR_LEAD_SCHOOL,
     // Con campaña, la suya; sin ella, lo de siempre.
     utm_source: o.utm_source || 'helm-academy',
     utm_medium: o.utm_medium || (o.utm_source ? null : 'skool'),
