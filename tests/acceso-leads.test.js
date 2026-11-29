@@ -166,6 +166,27 @@ describe('school (las altas de HELM Academy)', () => {
     expect(fila).toMatchObject({ pipeline_id: 'id-de-silvestre/School', status: 'acceso_dado' })
   })
 
+  // El «Valor potencial (€)» de la ficha (crm_contacts.deal_value). La cifra la
+  // fijó Alex: si la cambia en api/leads.js (VALOR_LEAD_SCHOOL), se cambia aquí.
+  it('el lead nuevo entra con 1.500 € de valor potencial', async () => {
+    await pide('school', { nombre: 'Noa', email: 'noa@example.com', dedico: 'diseño', edad: '28', residencia: 'Lorca', telefono: '600111222' })
+    expect(inserts()).toHaveLength(1)
+    expect(inserts()[0].deal_value).toBe(1500)
+  })
+
+  it('a quien ya estaba no se le toca el valor potencial que tenga, sea el que sea', async () => {
+    // Puede que el equipo lo haya cambiado a mano: volver a rellenar el quiz no lo pisa.
+    for (const deal_value of [4000, 300, 1500, 0, null, undefined]) {
+      ops.length = 0
+      existente = { id: 'c1', name: 'Noa', notes: '', custom_fields: {}, pipeline_id: 'id-de-silvestre/School', status: 'acceso_dado', deal_value }
+      const r = await pide('school', { nombre: 'Noa', email: 'noa@example.com', dedico: 'diseño', edad: '28', residencia: 'Lorca', telefono: '600111222' })
+      expect(r.statusCode).toBe(200)
+      expect(inserts()).toHaveLength(0)
+      expect(updates()).toHaveLength(1)
+      expect(updates()[0]).not.toHaveProperty('deal_value')
+    }
+  })
+
   it('quien ya estaba: le da el acceso; a School solo si venía de la página de inicio, de ningún embudo o de School', async () => {
     existente = { id: 'c1', name: 'Noa', custom_fields: { aiparatodo: { acceso: 'pendiente' } }, pipeline_id: 'id-de-silvestre/Página de inicio', status: 'lead_nuevo' }
     const r = await pide('school', { nombre: 'Noa', email: 'noa@example.com', dedico: 'diseño', edad: '28', residencia: 'Lorca', telefono: '600111222' })
@@ -259,7 +280,7 @@ describe('school · las altas que manda la academia', () => {
     const [fila] = inserts()
     expect(fila).toMatchObject({
       client_id: 'id-de-silvestre', name: 'Noa Ruiz', email: 'noa@example.com', phone: '+34600111222', source: 'HELM Academy',
-      pipeline_id: 'id-de-silvestre/School', status: 'acceso_dado',
+      pipeline_id: 'id-de-silvestre/School', status: 'acceso_dado', deal_value: 1500,
       utm_source: 'youtube', utm_medium: 'video', utm_campaign: 'leads-nov', utm_content: 'v-leads',
     })
     expect(fila.custom_fields.school).toMatchObject({

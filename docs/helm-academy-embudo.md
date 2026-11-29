@@ -96,6 +96,9 @@ Cada alta del quiz la manda la academia, desde su servidor, a
   menos de 24 horas para ayudarle con el primer paso» y, en
   `custom_fields.school`, la fecha `contactar_antes`, la guía (`guia`) y la
   campaña (`utm`).
+- **Valor potencial**: cada lead nuevo entra con 1.500 € en «Valor potencial (€)»
+  (el tablero lo suma por columna). A quien ya estaba en el CRM no se le toca el
+  valor que tenga: el equipo puede haberlo cambiado a mano.
 - Quien repite el quiz con el plazo aún abierto (o un reintento de la academia)
   no genera otro aviso ni reinicia el reloj. Si vuelve pasado el plazo, sí.
 - HELM no manda ningún correo a la persona: su sitio es la academia.
@@ -162,5 +165,11 @@ En `src/pages/helmAcademy/entrega.js`:
   Sale encima del botón. Vacío, la landing no enseña vídeo.
 - **El contacto** (`CONTACTO`): plazo, canal y para qué se le escribe. Tiene que
   decir lo mismo que el quiz y «Tu plan» de la academia.
+
+En `api/leads.js`:
+
+- **El valor potencial de cada lead nuevo** (`VALOR_LEAD_SCHOOL`, 1.500 €). Vale
+  para los que entren a partir del cambio; a los que ya están hay que
+  cambiárselo en el CRM.
 
 Y una cosa que decide Alex: quién del equipo recibe el aviso de Telegram.
