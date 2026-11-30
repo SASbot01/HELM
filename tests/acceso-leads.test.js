@@ -187,6 +187,32 @@ describe('school (las altas de HELM Academy)', () => {
     }
   })
 
+  // El quiz pide la empresa como opcional (Alex, 30-nov-2026).
+  it('la empresa, si viene, va a la columna «Empresa» de la ficha y a sus notas', async () => {
+    await pide('school', { nombre: 'Noa', email: 'noa@example.com', empresa: ' Estudio Noa ', telefono: '600111222' })
+    expect(inserts()[0]).toMatchObject({ company: 'Estudio Noa' })
+    expect(inserts()[0].custom_fields.school.empresa).toBe('Estudio Noa')
+    expect(inserts()[0].notes).toContain('empresa: Estudio Noa')
+    ops.length = 0
+    await pide('school', { nombre: 'Leo', email: 'leo@example.com', telefono: '600111333' })
+    expect(inserts()[0]).not.toHaveProperty('company')
+    expect(inserts()[0].custom_fields.school).not.toHaveProperty('empresa')
+  })
+
+  it('a quien ya estaba solo se le rellena la empresa si no tenía', async () => {
+    existente = { id: 'c1', name: 'Noa', company: '', notes: '', custom_fields: {} }
+    await pide('school', { nombre: 'Noa', email: 'noa@example.com', empresa: 'Estudio Noa' })
+    expect(updates()[0]).toMatchObject({ company: 'Estudio Noa' })
+    ops.length = 0
+    existente = { id: 'c1', name: 'Noa', company: 'La de antes', notes: '', custom_fields: { school: { empresa: 'La de antes' } } }
+    await pide('school', { nombre: 'Noa', email: 'noa@example.com', empresa: 'Otra' })
+    expect(updates()[0]).not.toHaveProperty('company')
+    ops.length = 0
+    // Volver sin empresa no borra la que dejó en el quiz.
+    await pide('school', { nombre: 'Noa', email: 'noa@example.com' })
+    expect(updates()[0].custom_fields.school.empresa).toBe('La de antes')
+  })
+
   it('quien ya estaba: le da el acceso; a School solo si venía de la página de inicio, de ningún embudo o de School', async () => {
     existente = { id: 'c1', name: 'Noa', custom_fields: { aiparatodo: { acceso: 'pendiente' } }, pipeline_id: 'id-de-silvestre/Página de inicio', status: 'lead_nuevo' }
     const r = await pide('school', { nombre: 'Noa', email: 'noa@example.com', dedico: 'diseño', edad: '28', residencia: 'Lorca', telefono: '600111222' })

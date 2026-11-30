@@ -444,7 +444,7 @@ async function avisaContacto(clientId, { nombre, correo, extra }) {
     tipo: 'lead', nivel: 'info',
     titulo: `HELM Academy: escribe a ${nombre} antes de ${CONTACTO.horas} h`,
     cuerpo: [
-      `${nombre} · ${extra.telefono || 'sin teléfono'} · ${correo}`,
+      `${nombre}${extra.empresa ? ` (${extra.empresa})` : ''} · ${extra.telefono || 'sin teléfono'} · ${correo}`,
       `Quiere: ${extra.quiero || '—'} · meta: ${extra.ingreso || '—'} · IA: ${extra.usa_ia || '—'}`,
       extra.guia && `Entró por la guía: ${tituloGuia(extra.guia) || extra.guia}`,
       `Se le ha dicho que le escribimos por ${CONTACTO.canal} ${PARA_EL}. Límite: ${cuandoMadrid(extra.contactar_antes)}.`,
@@ -466,7 +466,11 @@ async function school(b, { ip } = {}) {
   // la manda con el alta. Solo las claves conocidas, recortadas.
   const o = origenDe(b.origen)
   const utm = Object.fromEntries(['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].filter(k => o[k]).map(k => [k, o[k]]))
+  // La empresa es opcional en el quiz: si viene, va también a la columna
+  // «Empresa» de la ficha.
+  const empresa = txt(b.empresa, 120)
   const extra = {
+    ...(empresa ? { empresa } : {}),
     dedico: txt(b.dedico, 120),
     quiero: txt(b.quiero, 120),
     ingreso: txt(b.ingreso, 40),
@@ -480,8 +484,8 @@ async function school(b, { ip } = {}) {
   }
   const c = comunidadPorClave('aiparatodo')
   const clientId = await perfil(c.perfil)
-  const linea = ['HELM Academy · se apuntó', guia && `guía: ${guia}`, extra.dedico && `dedica: ${extra.dedico}`, extra.quiero && `quiere: ${extra.quiero}`, extra.ingreso && `meta: ${extra.ingreso}`, extra.usa_ia && `IA: ${extra.usa_ia}`, extra.residencia && `de ${extra.residencia}`, extra.edad && `${extra.edad} años`].filter(Boolean).join(' · ')
-  const previo = await buscar(clientId, correo, 'id, name, notes, phone, custom_fields, pipeline_id, status, utm_source, utm_medium, utm_campaign, utm_content')
+  const linea = ['HELM Academy · se apuntó', empresa && `empresa: ${empresa}`, guia && `guía: ${guia}`, extra.dedico && `dedica: ${extra.dedico}`, extra.quiero && `quiere: ${extra.quiero}`, extra.ingreso && `meta: ${extra.ingreso}`, extra.usa_ia && `IA: ${extra.usa_ia}`, extra.residencia && `de ${extra.residencia}`, extra.edad && `${extra.edad} años`].filter(Boolean).join(' · ')
+  const previo = await buscar(clientId, correo, 'id, name, company, notes, phone, custom_fields, pipeline_id, status, utm_source, utm_medium, utm_campaign, utm_content')
   // Hasta cuándo hay que escribirle. Si ya se le dio un plazo y no ha vencido,
   // la promesa sigue viva: quien repite el quiz (o un reintento de la academia)
   // no reinicia el reloj ni vuelve a avisar al equipo. Vencido (volvió otro
@@ -503,6 +507,7 @@ async function school(b, { ip } = {}) {
     await actualizar(previo.id, {
       ...(previo.name ? {} : { name: nombre }),
       ...(previo.phone || !extra.telefono ? {} : { phone: extra.telefono }),
+      ...(previo.company || !empresa ? {} : { company: empresa }),
       notes: sumaNota(sumaNota(previo.notes, linea), LINEA_PROMESA),
       custom_fields: {
         ...(previo.custom_fields || {}),
@@ -526,6 +531,7 @@ async function school(b, { ip } = {}) {
   const id = await crear({
     client_id: clientId, name: nombre, email: correo,
     ...(extra.telefono ? { phone: extra.telefono } : {}),
+    ...(empresa ? { company: empresa } : {}),
     source: 'HELM Academy', notes: `${linea}\n${LINEA_PROMESA}`,
     pipeline_id: school.id, status: etapa,
     deal_value: VALOR_LEAD_SCHOOL,
