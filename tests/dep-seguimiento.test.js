@@ -206,3 +206,42 @@ describe('seguimiento · tope, duplicados y fechas', () => {
     expect(p.porque).toContain('2026-07-16') // 23:30 UTC = 01:30 del 16 en Madrid
   })
 })
+
+describe('seguimiento · quien ya ha pagado (embudo «Alumnos» o de postventa) no recibe seguimiento de venta', () => {
+  const embudos = [
+    { id: 'p-alumnos', client_id: 'c1', name: 'Alumnos' },
+    { id: 'p-school', client_id: 'c1', name: 'School' },
+  ]
+  it('un alumno parado en «Iniciación rellenada» no sale como lead en frío; un lead de School sí', async () => {
+    const { ctx, propuestas } = hazCtx({ tablas: {
+      crm_pipelines: embudos,
+      crm_contacts: [
+        contacto({ id: 'alumno', name: 'Lucía Alumna', pipeline_id: 'p-alumnos', status: 'iniciacion', last_activity_at: haceDias(9) }),
+        contacto({ id: 'lead', name: 'Ana Lead', pipeline_id: 'p-school', status: 'nueva_etapa', last_activity_at: haceDias(9) }),
+      ],
+    } })
+    await agente.corre(ctx)
+    const ids = propuestas.map(p => p.datos?.contactId)
+    expect(ids).toContain('lead')
+    expect(ids).not.toContain('alumno')
+  })
+  it('su formulario de iniciación sin contestar en 24 h no pide «primer contacto»', async () => {
+    const { ctx, propuestas } = hazCtx({ tablas: {
+      crm_pipelines: embudos,
+      crm_contacts: [contacto({ id: 'alumno', pipeline_id: 'p-alumnos', status: 'iniciacion', last_activity_at: haceDias(2) })],
+      helm_form_responses: [{ id: 'r1', client_id: 'c1', contact_id: 'alumno', answers: { horas_dia: '1 – 2 horas' }, submitted_at: haceDias(2) }],
+      crm_activities: [],
+    } })
+    await agente.corre(ctx)
+    expect(propuestas).toHaveLength(0)
+  })
+  it('si no viene a una sesión (no-show) no se le propone «rescatar» como a un lead', async () => {
+    const { ctx, propuestas } = hazCtx({ tablas: {
+      crm_pipelines: embudos,
+      crm_contacts: [contacto({ id: 'alumno', pipeline_id: 'p-alumnos', status: 'uno_a_uno', last_activity_at: haceDias(1) })],
+      helm_calls: [{ id: 'l1', client_id: 'c1', title: 'Sesión 1 a 1', contact_id: 'alumno', status: 'no_show', starts_at: haceDias(2) }],
+    } })
+    await agente.corre(ctx)
+    expect(propuestas).toHaveLength(0)
+  })
+})
