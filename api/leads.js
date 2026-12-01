@@ -7,6 +7,8 @@
 //   POST ?action=puerta        primer paso del diagnóstico / formulario de valor
 //   POST ?action=completar     último paso del diagnóstico / formulario de valor
 //   POST ?action=nota          una línea fija en la ficha («entró en el Discord»…)
+//   POST ?action=alumno        la iniciación de un alumno (desde academy.helmm.app,
+//                              con la clave compartida con la academia)
 //
 // Antes estas páginas escribían en el CRM directamente con la clave pública de
 // Supabase, y eso obligaba a dejar las tablas abiertas a cualquiera que la
@@ -28,6 +30,7 @@
 //     Como va firmada, no se puede cambiar por la de otro: nadie escribe en
 //     una ficha ajena probando ids.
 //   · Límite por IP.
+import crypto from 'node:crypto'
 import { supabase } from './lib/supabase.js'
 import { applyCors, rateLimit, getClientIp, signJwt, verifyJwt } from './_lib/auth.js'
 import { comunidadPorClave } from './_lib/comunidades.js'
@@ -547,6 +550,193 @@ async function school(b, { ip } = {}) {
   return { ok: true, id: await ficha(clientId, id) }
 }
 
+// ── HELM Academy: la iniciación de los alumnos ──────────────────────────────
+// Quien compra la formación de HELM rellena antes de su primera sesión uno a uno
+// el formulario de iniciación de la academia (academy.helmm.app/iniciacion). La
+// academia lo guarda y lo manda aquí desde su servidor. Aquí:
+//   · el contacto va al embudo «Alumnos» de silvestre, etapa «Iniciación
+//     rellenada» (si ya estaba en Alumnos y más adelante, no retrocede);
+//   · las respuestas van al formulario «iniciacion» de Formularios, que es la
+//     pestaña que el equipo lee en la ficha;
+//   · una actividad en su historial y un aviso (campana + Telegram).
+//
+// No es pública como las demás: la llama solo la academia, con la clave que
+// comparten (ACADEMY_ALUMNOS_SECRETO aquí, ALUMNOS_SECRETO allí). Sin la clave
+// no entra nadie en el embudo de los alumnos.
+//
+// Las preguntas las manda la academia con cada envío (`campos`), y aquí se deja
+// el formulario igual que ellas: si allí cambia una pregunta, la ficha la
+// enseña sin tocar HELM. El formulario está apagado (active = false): no se
+// puede rellenar desde el enlace público de Formularios, solo desde la academia.
+//
+// La academia reintenta hasta que HELM contesta. Para que un reintento no deje
+// dos respuestas iguales, cada envío trae su id (`iniciacion_id`), que queda en
+// meta de la respuesta.
+const PIPELINE_ALUMNOS = 'Alumnos'
+const ETAPA_INICIACION = 'iniciacion'
+const FORM_INICIACION = 'iniciacion'
+const TIPOS_CAMPO = new Set(['select', 'multi', 'text', 'long'])
+const RE_CLAVE_CAMPO = /^[a-z][a-z0-9_]{0,40}$/
+const RE_INICIACION_ID = /^[a-f0-9]{16}$/
+
+function claveAcademiaValida(dada) {
+  const buena = String(process.env.ACADEMY_ALUMNOS_SECRETO || '')
+  if (buena.length < 32) throw fallo(503, 'La entrada de alumnos no está configurada')
+  const h = (v) => crypto.createHash('sha256').update(String(v)).digest()
+  return crypto.timingSafeEqual(h(dada || ''), h(buena))
+}
+
+// Las preguntas tal como las manda la academia, acotadas: forma de campo de
+// Formularios (key, type, label, options), sin nada más.
+function camposDe(v) {
+  if (!Array.isArray(v) || !v.length || v.length > 150) throw fallo(400, 'Faltan las preguntas')
+  const vistas = new Set()
+  return v.map((c) => {
+    const key = txt(c?.key, 41)
+    if (!RE_CLAVE_CAMPO.test(key) || vistas.has(key)) throw fallo(400, 'Pregunta no válida')
+    vistas.add(key)
+    const type = TIPOS_CAMPO.has(c?.type) ? c.type : 'text'
+    const options = Array.isArray(c?.options) ? c.options.slice(0, 40).map(o => txt(o, 160)).filter(Boolean) : []
+    return { key, type, label: txt(c?.label, 240) || key, ...(options.length ? { options } : {}), required: false }
+  })
+}
+
+// Las respuestas, solo de las preguntas declaradas; las de opciones, solo con
+// opciones que existen.
+function respuestasDe(v, campos) {
+  const r = v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+  const answers = {}
+  for (const c of campos) {
+    const x = r[c.key]
+    if (c.type === 'multi') {
+      const lista = (Array.isArray(x) ? x : []).slice(0, 40).map(o => txt(o, 160)).filter(o => o && (!c.options || c.options.includes(o)))
+      if (lista.length) answers[c.key] = [...new Set(lista)]
+    } else if (c.type === 'select') {
+      const o = txt(x, 160)
+      if (o && (!c.options || c.options.includes(o))) answers[c.key] = o
+    } else {
+      const t = txt(x, c.type === 'long' ? 2000 : 600)
+      if (t) answers[c.key] = t
+    }
+  }
+  return answers
+}
+
+// Para comparar preguntas sin depender del orden de las claves (jsonb lo cambia).
+const firmaCampos = (cs) => JSON.stringify((Array.isArray(cs) ? cs : []).map(c => [c?.key, c?.type, c?.label, c?.options || [], Boolean(c?.required)]))
+
+async function formularioIniciacion(clientId, campos, pipelineId) {
+  const { data: f } = await supabase.from('helm_forms').select('id, fields')
+    .eq('client_id', clientId).eq('slug', FORM_INICIACION).maybeSingle()
+  if (f) {
+    if (firmaCampos(f.fields) !== firmaCampos(campos)) {
+      const { error } = await supabase.from('helm_forms').update({ fields: campos, updated_at: ahora() }).eq('id', f.id)
+      if (error) console.warn('[leads] formulario de iniciación', error.message)
+    }
+    return f.id
+  }
+  const { data, error } = await supabase.from('helm_forms').insert({
+    client_id: clientId, slug: FORM_INICIACION, title: 'Iniciación de alumnos',
+    description: 'Lo rellena quien compra la formación, en academy.helmm.app/iniciacion. Aquí solo se leen las respuestas.',
+    fields: campos, active: false, pipeline_id: pipelineId, stage_key: ETAPA_INICIACION,
+  }).select('id').single()
+  if (error) { console.warn('[leads] formulario de iniciación', error.message); return null }
+  return data.id
+}
+
+// Lo primero que mira el equipo, en una línea (notas, historial y aviso).
+const resumenIniciacion = (a) => [
+  a.tipo_negocio, a.facturacion && `factura ${a.facturacion}`, a.horas_dia && `${a.horas_dia} al día`,
+  a.prioridad && `empieza por ${a.prioridad}`, a.objetivo_2_semanas && `a las 2 semanas: ${a.objetivo_2_semanas}`,
+].filter(Boolean).join(' · ')
+
+async function alumno(b, { req } = {}) {
+  if (!claveAcademiaValida(req?.headers?.['x-academia-secreto'])) throw fallo(403, 'No permitido')
+  const correo = correoDe(b.email)
+  const nombre = txt(b.nombre, 80)
+  if (!nombre) throw fallo(400, 'Falta el nombre')
+  const iniciacionId = RE_INICIACION_ID.test(String(b.iniciacion_id || '')) ? String(b.iniciacion_id) : null
+  if (!iniciacionId) throw fallo(400, 'Falta el id del envío')
+  const campos = camposDe(b.campos)
+  const answers = respuestasDe(b.respuestas, campos)
+  const telefono = txt(b.telefono, 40)
+  const negocio = txt(b.negocio, 120)
+  const redes = txt(b.redes, 200)
+
+  const clientId = await perfil()
+  const alumnos = await embudo(clientId, PIPELINE_ALUMNOS)
+  if (!alumnos.id) console.warn('[leads] falta el embudo', PIPELINE_ALUMNOS)
+  const claves = alumnos.etapas.map(s => s.key)
+  const etapa = claves.includes(ETAPA_INICIACION) ? ETAPA_INICIACION : claves[0] || ETAPA_INICIACION
+  const resumen = resumenIniciacion(answers)
+  const linea = ['HELM Academy · rellenó la iniciación', negocio && `negocio: ${negocio}`, resumen].filter(Boolean).join(' · ')
+  const extra = { enviado: ahora(), id: iniciacionId, ...(negocio ? { negocio } : {}), ...(redes ? { redes } : {}), ...(resumen ? { resumen } : {}) }
+
+  const previo = await buscar(clientId, correo, 'id, name, company, notes, phone, custom_fields, pipeline_id, status')
+  let id
+  if (previo) {
+    // A Alumnos, en «Iniciación rellenada». Quien ya está en Alumnos y más
+    // adelante (en sus sesiones, en la formación) no retrocede.
+    const yaAlumno = alumnos.id && previo.pipeline_id === alumnos.id
+    const atras = yaAlumno && claves.indexOf(previo.status) > claves.indexOf(etapa)
+    await actualizar(previo.id, {
+      ...(previo.name ? {} : { name: nombre }),
+      ...(previo.phone || !telefono ? {} : { phone: telefono }),
+      ...(previo.company || !negocio ? {} : { company: negocio }),
+      notes: sumaNota(previo.notes, linea),
+      custom_fields: { ...(previo.custom_fields || {}), iniciacion: extra },
+      ...(alumnos.id && !atras ? { pipeline_id: alumnos.id, status: etapa } : {}),
+      last_activity_at: ahora(), updated_at: ahora(),
+    })
+    id = previo.id
+  } else {
+    id = await crear({
+      client_id: clientId, name: nombre, email: correo,
+      ...(telefono ? { phone: telefono } : {}),
+      ...(negocio ? { company: negocio } : {}),
+      source: 'HELM Academy · Iniciación', notes: linea,
+      ...(alumnos.id ? { pipeline_id: alumnos.id, status: etapa } : {}),
+      utm_source: 'helm-academy', utm_medium: 'iniciacion',
+      custom_fields: { iniciacion: extra },
+      last_activity_at: ahora(), updated_at: ahora(),
+    })
+  }
+
+  // Si este envío ya había llegado (un reintento de la academia), no se repite
+  // ni la respuesta, ni la actividad, ni el aviso.
+  const formId = await formularioIniciacion(clientId, campos, alumnos.id)
+  if (formId) {
+    const { data: ya } = await supabase.from('helm_form_responses').select('id')
+      .eq('form_id', formId).eq('meta->>iniciacion_id', iniciacionId).limit(1)
+    if (ya?.length) return { ok: true, repetido: true }
+    const { error } = await supabase.from('helm_form_responses').insert({
+      client_id: clientId, form_id: formId, contact_id: id,
+      respondent: `${nombre} <${correo}>`, answers,
+      meta: { iniciacion_id: iniciacionId, origen: 'academy.helmm.app/iniciacion', ...(redes ? { redes } : {}) },
+    })
+    if (error) console.warn('[leads] respuesta de iniciación', error.message)
+  }
+  const { error: errAct } = await supabase.from('crm_activities').insert({
+    client_id: clientId, contact_id: id, type: 'note',
+    title: 'Rellenó el formulario de iniciación',
+    description: [resumen, 'Las respuestas, en la pestaña «Iniciación de alumnos» de la ficha.'].filter(Boolean).join('\n'),
+    performed_by: 'HELM Academy · Iniciación', performed_at: ahora(),
+  })
+  if (errAct) console.warn('[leads] actividad de iniciación', errAct.message)
+  await notificar(supabase, clientId, {
+    tipo: 'lead', nivel: 'info',
+    titulo: `Alumno nuevo: ${nombre} ha rellenado la iniciación`,
+    cuerpo: [
+      `${nombre}${negocio ? ` (${negocio})` : ''} · ${telefono || 'sin teléfono'} · ${correo}`,
+      resumen,
+      'Sus respuestas están en su ficha del CRM, embudo «Alumnos».',
+    ].filter(Boolean).join('\n'),
+    destino: 'crm',
+    clave: 'alumnos:iniciacion',
+  })
+  return { ok: true }
+}
+
 // ── AI para todo: acceso con aprobación ─────────────────────────────────────
 // Desde el 22-10-2026 el acceso a AI para todo no es automático: se solicita
 // (nombre y correo) y lo aprueba Alex a quien ya está en HELM Academy (el
@@ -791,7 +981,7 @@ async function nota(b) {
   return { ok: true }
 }
 
-const ACCIONES = { masterclass, socio, miembro, puerta, completar, nota, school, 'solicitar-acceso': solicitarAcceso, 'comprobar-acceso': comprobarAcceso }
+const ACCIONES = { masterclass, socio, miembro, puerta, completar, nota, school, alumno, 'solicitar-acceso': solicitarAcceso, 'comprobar-acceso': comprobarAcceso }
 
 export default async function handler(req, res) {
   applyCors(req, res)
@@ -809,7 +999,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && action === 'apuntados') return res.status(200).json(await apuntados(req.query))
     if (req.method === 'POST' && ACCIONES[action]) {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
-      return res.status(200).json(await ACCIONES[action](body, { ip }))
+      return res.status(200).json(await ACCIONES[action](body, { ip, req }))
     }
     return res.status(405).json({ error: 'Método no permitido' })
   } catch (err) {
