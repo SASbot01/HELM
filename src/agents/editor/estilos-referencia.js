@@ -1,4 +1,4 @@
-// HELM — Editor de reels: la biblioteca de estilos de referencia (32).
+// HELM — Editor de reels: la biblioteca de estilos de referencia (46).
 //
 // Cada estilo lleva el NOMBRE DEL PERFIL de donde sale (lo pidió Alex el
 // 2026-10-19). En el editor, cada tarjeta tiene dos botones:
@@ -16,6 +16,12 @@
 //     2026-11-02): por eso traen `reels` con su portada
 //     (public/agentes/editor-estilos/). Lo que un fotograma no da (el
 //     ritmo exacto) va marcado «a ajustar».
+//   · ashokreddyai (2026-11-04) y los 13 del final (2026-12-02, reels que
+//     mandó Alex como referencia), también de fotogramas reales. Los 13 se
+//     midieron además en el navegador: un analizador recorrió cada vídeo cada
+//     0,2 s comparando fotogramas para contar los cambios de plano (de ahí
+//     los «un cambio cada ~N s» de sus prompts) y sacó 12–24 fotogramas por
+//     reel. La música no se oyó: va marcada «no verificada».
 //   · Los otros 24, de la investigación de 2026-10-27 (creadores de negocio,
 //     marketing e IA en español e inglés, con fuentes públicas en `fuentes`).
 //     Ese mismo día se les puso un reel de ejemplo real a cada uno (de su
@@ -903,6 +909,305 @@ export const ESTILOS_REFERENCIA = [
       pausaFrase: 0.4, silencioMax: 0.3, silencioDeja: 0.08, recursosModo: 'arriba', recursoDuracion: 2.5, musicaVolumen: 0.1,
     },
     prompt: 'Edita el reel en el estilo de ashokreddyai (explicador de IA, en inglés, formato «collage animado estilo Vox»). La mitad superior —o a pantalla completa cuando ilustra algo— es una ANIMACIÓN DE COLLAGE estilo Vox/revista; abajo, el talking head en su estudio. El collage: fondos de PAPEL o cartón envejecido, mapas antiguos, planos y esquemas técnicos a línea fina; encima, RECORTES de fotos de archivo (muchas en blanco y negro o duotono) con borde blanco rasgado o de polaroid, sombra marcada y ligera inclinación; sellos de correos, recortes de periódico con titulares reales, marcos de cuadro y objetos recortados (un animal, un trasto antiguo) que a veces llevan un CONTORNO rojo o naranja. Anotaciones dibujadas por encima: LÍNEAS y rutas de puntos rojas, flechas, círculos y chinchetas con su etiqueta (una ciudad: «MUMBAI»). Etiquetas y cifras en SERIF condensada para fechas y datos («1952», «c. 850», «1650s») y cajitas de RESALTADOR amarillo para los rótulos. Letras tipo recorte (ransom note) sobre TARJETAS de color plano (rojo, naranja) para las palabras fuerza, y siluetas vectoriales planas (un skyline). Titulares grandes en SERIF blanca tipo Times, a veces junto a una sans redondeada gruesa. Paleta vintage: crema/hueso, kraft, negro, amarillo mostaza y un acento ROJO/NARANJA potente; el metraje de archivo, con grano. Movimiento: cada pieza del collage ENTRA por separado (pop o deslizamiento de recorte de papel, aire de stop-motion) con algo de parallax, al ritmo de la voz; ágil pero que respira, con algún zoom suave. Subtítulos del habla en MAYÚSCULAS, blancos, en MONOESPACIADA, dentro de una CAJA NEGRA redondeada (chip), de pocas palabras, a media altura; en los planos de solo collage, el rótulo puede ir en serif cursiva sobre una banda negra (letterbox). Música documental baja. [Ritmo de cortes y de las entradas del collage: ajustar al audio.]' + SOLO_ESTILO,
+  },
+
+  // ── Las referencias de Alex del 2026-12-02 (13 reels, 13 perfiles) ─────────
+  // Vistos con un analizador en el navegador (cambios de plano cada 0,2 s +
+  // 12–24 fotogramas por reel). Van agrupados en cinco FAMILIAS de montaje,
+  // que también dice su `nicho` tras el «·»:
+  //   1. Pantalla partida para enseñar: nateherkai, sanji.chien,
+  //      kallawaymarketing y jp.remoto (primos de rpn y kallaway).
+  //   2. Interfaces flotantes sobre plano real: nels_ysng, mirkovgna y
+  //      matturbann.
+  //   3. Cinematográfico sobrio: markbrazil (clip de pódcast) y kevinyern.
+  //   4. Tipografía protagonista: guille.colladomk y ramiro.contenido.
+  //   5. Nativo, casi sin edición: shelby.sapp y soybedia.
+  // Lo que el motor no sabe hacer (titulares detrás del sujeto, tarjetas,
+  // gráficos, el vídeo enmarcado sobre negro…) va en el prompt; el `estilo`
+  // es lo más cercano que da el motor. Donde el subtítulo va más arriba del
+  // 50 % de la altura, el motor se queda en su tope (50) y el prompt lo dice.
+
+  // ── Familia 1 · Pantalla partida para enseñar ─────────────────────────────
+  {
+    clave: 'nateherkai',
+    nombre: 'nateherkai',
+    persona: 'Nate Herk',
+    nicho: 'tutoriales de IA con Claude · pantalla partida',
+    tema: 'ia',
+    idioma: 'en',
+    enlace: ig('nateherkai'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DeuZ4BnhCqA', url: 'https://www.instagram.com/reel/DeuZ4BnhCqA/', caption: 'Comment "Blender" for the free guide and prompts' },
+    ],
+    // 31 s y ~21 cambios de plano: uno cada ~1,5 s. Subtítulo de 2 palabras en
+    // mayúsculas justo en la costura de la pantalla partida, palabra clave en
+    // verde; recursos arriba y cortos.
+    estilo: {
+      palabrasPorBloque: 2, mayusculas: true, colorTexto: '#FFFFFF', colorResalte: '#4ADE80', colorBorde: '#000000',
+      tamano: 60, borde: 5, posicion: 50, zoom: true, zoomCada: 3, zoomFactor: 1.06,
+      pausaFrase: 0.4, silencioMax: 0.25, silencioDeja: 0.06, recursosModo: 'arriba', recursoDuracion: 1.5, musicaVolumen: 0.08,
+    },
+    prompt: 'Edita el reel en el estilo de nateherkai (tutorial de IA rápido, en inglés). PANTALLA PARTIDA casi todo el rato: arriba, la prueba de lo que cuenta (el render 3D que salió, grabaciones de pantalla de Blender, Veo o la app, y VENTANAS DE CÓDIGO recreadas: editor oscuro con los tres puntos de macOS, nombre de archivo en la pestaña —scene.py, timeline.py, encode.py— y 4-6 líneas en monoespaciada que se escriben solas); abajo, él en su estudio con micro de pódcast y un rótulo de neón detrás. Cada 2-4 cambios, un plano suyo a PANTALLA COMPLETA más cerrado (punch-in) o el recurso a pantalla completa (la terminal, la cuadrícula de 360 fotogramas renderizados). Subtítulos de 1-3 palabras en MAYÚSCULAS, sans muy gruesa, blancos dentro de un CHIP negro redondeado, justo en la COSTURA entre las dos mitades; la palabra clave en VERDE (#4ADE80), la negación o el «sin» en ROJO y las cifras de tiempo en AMARILLO. Ritmo: un cambio de plano cada ~1,5 s (31 s, ~21 cambios), sin aire muerto. Gancho en 3 s: una afirmación que suena imposible y la prueba arriba a la vez («esto no es de Veo ni de Seedance: lo hice sin abrir Blender»). Cierre: las páginas de la guía en PDF que regala, en scroll, y el CTA «comenta BLENDER y te la mando». [Música: no verificada; el audio es original.]' + SOLO_ESTILO,
+  },
+  {
+    clave: 'sanji.chien',
+    nombre: 'sanji.chien',
+    nicho: 'desmontar a un creador con IA · pantalla partida',
+    tema: 'ia',
+    idioma: 'en',
+    enlace: ig('sanji.chien'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DgOekWNAErA', url: 'https://www.instagram.com/reel/DgOekWNAErA/', caption: 'Comment "ZACK" and I’ll DM you the custom Claude Skill', likes: 6406 },
+    ],
+    // 73 s y ~35 cambios: uno cada ~2 s, con ráfagas de 0,3–0,5 s cuando
+    // enseña datos. Subtítulo pequeño en mayúsculas, sin resalte, en la costura.
+    estilo: {
+      palabrasPorBloque: 2, mayusculas: true, colorTexto: '#FFFFFF', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 52, borde: 3, posicion: 50, zoom: true, zoomCada: 4, zoomFactor: 1.05,
+      pausaFrase: 0.45, silencioMax: 0.3, silencioDeja: 0.08, recursosModo: 'arriba', recursoDuracion: 2.5, musicaVolumen: 0.08,
+    },
+    prompt: 'Edita el reel en el estilo de sanji.chien (desmonto el método de un creador famoso y lo copio con IA, en inglés). Gancho: TITULAR en dos líneas, sans gruesa blanca en mayúsculas («I REVERSE ENGINEERED» pequeña, «ZACK D FILMS» grande), encima de la captura del canal del que habla, con él debajo. Casi todo en PANTALLA PARTIDA: arriba las pruebas —capturas del canal, analíticas con cifras grandes (ranking, ingresos estimados), los clips del estilo que analiza, la interfaz de Claude con el «skill» y su hoja de personaje— y abajo él a cámara en un estudio cálido (gorra, micro de pódcast en brazo, pósteres y una pantalla de color detrás). Intercala planos suyos a PANTALLA COMPLETA cuando opina y GRÁFICOS PROPIOS sobre degradado AZUL: tarjetas de móvil que flotan en 3D, un contador («3 a day»), etiquetas en píldora («Animation», «Motion capture»). Cuando cita un clip ajeno se ve a pantalla completa con sus propios subtítulos. Subtítulos de 1-3 palabras en MAYÚSCULAS, PEQUEÑOS, blancos con contorno fino, en la costura, sin resalte. Ritmo: un cambio cada ~2 s (73 s, ~35 cambios) y ráfagas de 0,3-0,5 s al enseñar datos. Cierre: el resultado propio hecho con IA y el CTA «comenta ZACK y te mando el skill». [Música: no verificada; el audio es original.]' + SOLO_ESTILO,
+  },
+  {
+    // Mismo creador que `kallaway`, pero ese estilo salió de la investigación
+    // (2026-10-27); este, de un reel suyo de @kallawaymarketing visto entero.
+    clave: 'kallawaymarketing',
+    nombre: 'kallawaymarketing',
+    persona: 'Kane Kallaway',
+    nicho: 'estrategia de contenido · gráficos negros arriba, él abajo',
+    tema: 'creadores',
+    idioma: 'en',
+    enlace: ig('kallawaymarketing'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DfR434rRxcI', url: 'https://www.instagram.com/reel/DfR434rRxcI/', caption: 'If you want to grow faster with content, this is the best quality vs quantity strategy', likes: 5101 },
+    ],
+    // 127 s y ~25 cambios de modo (uno cada ~5 s): o él a pantalla completa o
+    // el gráfico arriba con él pequeño abajo. UNA palabra cada vez.
+    estilo: {
+      palabrasPorBloque: 1, mayusculas: false, colorTexto: '#FFFFFF', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 64, borde: 2, posicion: 66, zoom: true, zoomCada: 4, zoomFactor: 1.05,
+      pausaFrase: 0.45, silencioMax: 0.3, silencioDeja: 0.08, recursosModo: 'arriba', recursoDuracion: 4, musicaVolumen: 0.08,
+    },
+    prompt: 'Edita el reel en el estilo de kallawaymarketing (estrategia de contenido, en inglés, vídeo largo de ~2 min). Dos modos que se alternan cada ~5 s: (1) él a PANTALLA COMPLETA, primer plano en un estudio oscuro con neones fríos de fondo (gorra, sudadera negra); (2) un GRÁFICO animado sobre NEGRO con una rejilla de puntos muy tenue en los 2/3 de arriba y él más pequeño en una tarjeta de esquinas redondeadas abajo. El gráfico es de una marca muy corta: negro, blanco y ROJO. Cabecera de capítulo arriba en una caja gris con una barra roja a la izquierda («01 | Skill Acquisition», «02 | From Reps 40–100», «03 | High Quality High Quantity»); titulares en sans gruesa blanca con la frase clave en una caja roja o subrayada en rojo; maquetas de móvil con la cuadrícula de Instagram y etiquetas rojas («40 Post»), barras que crecen comparando cantidad y calidad, organigramas de cajas con líneas («Quality → Better Ideas / Better Hooks / Better Scripts / Better Editing»), tarjetas por semanas que se deslizan. Todo entra con animaciones suaves y algo de brillo rojo. Subtítulos de UNA palabra, blancos, sans negrita, en minúscula tal como se dice, con sombra suave, centrados a ~2/3 de la altura (encima de su tarjeta en el modo 2). Gancho: autoridad + promesa en 3 s («tengo 2 M de seguidores y esto es lo que funciona»). Cierre: «Comment "Quality" To Get The Full Breakdown» con el móvil y un círculo rojo. [Música: no verificada; el audio es original.]' + SOLO_ESTILO,
+  },
+  {
+    clave: 'jp.remoto',
+    nombre: 'jp.remoto',
+    nicho: 'reto de ideas de negocio por capítulos · libreta crema y naranja',
+    tema: 'negocio',
+    idioma: 'es',
+    enlace: ig('jp.remoto'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DeH5AplpLez', url: 'https://www.instagram.com/reel/DeH5AplpLez/', caption: 'Hoy elegí la Idea N°1: Dropshipping local, con solo 120 dólares', likes: 1247 },
+    ],
+    // 78 s y ~38 cambios: uno cada ~2 s. Karaoke: la palabra que suena en
+    // blanco y el resto del bloque en gris (lo más cercano a su «lo que viene
+    // en gris»); los gráficos arriba con él en una tarjeta abajo.
+    estilo: {
+      palabrasPorBloque: 3, mayusculas: false, colorTexto: '#9A9A9A', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 62, borde: 0, posicion: 74, zoom: true, zoomCada: 5, zoomFactor: 1.05,
+      pausaFrase: 0.5, silencioMax: 0.3, silencioDeja: 0.08, recursosModo: 'arriba', recursoDuracion: 3, musicaVolumen: 0.1,
+    },
+    prompt: 'Edita el reel en el estilo de jp.remoto (serie «pruebo ideas para ganar dinero», en español; cada reel es una parte). Plano principal: él a cámara desde ARRIBA, gran angular, sentado en una silla gamer en un cuarto cálido (lámpara, plantas, monitor de colores), con un micro de mano. Encima, una PÍLDORA fija arriba a la izquierda («• IDEA N°1 · PARTE 1») y, a veces, una línea de progreso con nodos (los pasos del reto). Las explicaciones van en pantallas de LIBRETA: fondo CREMA (#F4EEE4), cabecera de documento en monoespaciada pequeña con una línea fina («IDEA N°1 · PARTE 1 — LA RUTA», «PRESUPUESTO $0 / $120» que se va gastando), NARANJA (#F07A1A) y negro como únicos colores; con él en una TARJETA redondeada en la mitad de abajo. Gráficos: iconos 3D isométricos (cajas naranjas, casas) con etiquetas de precio, árboles de decisión con ramas curvas y nodos (la opción elegida en naranja), titulares en sans gruesa negra con la palabra clave en naranja cursiva gruesa, la maqueta de una tienda online o de una búsqueda en YouTube. Pantallas OSCURAS con un brillo radial naranja para los momentos clave (el prompt de ChatGPT, «envío»), y CIFRAS gigantes naranjas detrás de su cabeza («$0», «$20», «$99»). Subtítulos en minúscula, blancos, sans negrita, 2-3 palabras, abajo; karaoke: lo que dice en blanco y lo que viene en gris; las cifras y palabras clave en naranja. Ritmo: un cambio cada ~2 s (78 s, ~38 cambios). Cierre: dos botones «gané / perdí» y la tarjeta de su perfil con «Seguir» para la parte 2. [Música: no verificada; el audio es original.]' + SOLO_ESTILO,
+  },
+
+  // ── Familia 2 · Interfaces flotantes sobre plano real ─────────────────────
+  {
+    clave: 'nels_ysng',
+    nombre: 'nels_ysng',
+    nicho: 'vibe coding / apps con IA · escritorio acogedor con tarjetas flotantes',
+    tema: 'ia',
+    idioma: 'en',
+    enlace: ig('nels_ysng'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DgLWpzsOIcW', url: 'https://www.instagram.com/reel/DgLWpzsOIcW/', caption: 'have an app idea but don’t know where to start?', likes: 3489 },
+    ],
+    // 81 s y ~22 cambios de plano: uno cada ~3,7 s (calmado; lo que se mueve
+    // son las tarjetas). UNA palabra diminuta en mayúsculas, abajo.
+    estilo: {
+      palabrasPorBloque: 1, mayusculas: true, colorTexto: '#FFFFFF', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 48, borde: 0, posicion: 74, zoom: false,
+      pausaFrase: 0.6, silencioMax: 0.5, silencioDeja: 0.15, recursosModo: 'corte', recursoDuracion: 3.5, musicaVolumen: 0.18,
+    },
+    prompt: 'Edita el reel en el estilo de nels_ysng (vibe coding y apps con IA, en inglés). Es un VLOG DE ESCRITORIO acogedor: luz cálida rosa-naranja de lámpara, habitación ordenada, monitor curvo con código, teclado mecánico; planos a mano por encima del hombro, detalles de las manos tecleando y del móvil; él habla a cámara solo al principio y al final (selfie en la silla) y el resto es VOZ EN OFF sobre esos planos. Encima flotan INTERFACES RECREADAS, limpias y con sombra suave: iconos de apps en tarjetas blancas redondeadas que orbitan a su alrededor en el gancho (Claude, Supabase, React, Expo, Firebase, GitHub), cajas de comando tipo terminal de Claude Code («/superpowers:brainstorming») con un cursor que escribe, tarjetas de preguntas con viñetas naranjas, un historial de commits con nodos, la maqueta de la app en un móvil y barras de compilación («EAS BUILD», «TESTFLIGHT», «APP STORE»). Una MASCOTA pixel naranja dentro de un círculo crema hace de guía (con «?» cuando hay una duda) y hay esquemas de agentes con líneas («MAIN AGENT» → subagentes). Titulares en tipografía de TIZA dibujada a mano, en blanco, con chispas («SUPERPOWERS», «PRODUCT REQUIREMENTS DOCUMENT», «SOURCE OF TRUTH», «AI-GENERATED?» tachado). Subtítulos de UNA palabra, diminutos, en mayúsculas espaciadas, blancos, abajo del centro. Ritmo calmado: un plano cada ~3,7 s (81 s, ~22 cambios) y las tarjetas entran y salen con muelle suave. Gancho: «So, you have an APP IDEA but where to start?» con la palabra clave resaltada en una caja. Cierre: una barra de búsqueda que escribe «App» y la palabra en pixel grande, para el CTA «comenta App». [Música: no verificada; parece lo-fi suave.]' + SOLO_ESTILO,
+  },
+  {
+    clave: 'mirkovgna',
+    nombre: 'mirkovgna',
+    persona: 'Mirko Vigna',
+    nicho: 'IA para creadores · interfaces de cristal y degradado oscuro',
+    tema: 'ia',
+    idioma: 'es',
+    enlace: ig('mirkovgna'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DgYZ5kKo3aw', url: 'https://www.instagram.com/reel/DgYZ5kKo3aw/', caption: '¿Puede Claude ayudarte con los efectos de sonido?', likes: 497 },
+    ],
+    // 56 s y ~26 cambios: uno cada ~2 s. Subtítulo pequeño en minúscula hacia
+    // el centro, sin resalte; los recursos a pantalla completa.
+    estilo: {
+      palabrasPorBloque: 3, mayusculas: false, colorTexto: '#FFFFFF', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 50, borde: 0, posicion: 56, zoom: true, zoomCada: 4, zoomFactor: 1.06,
+      pausaFrase: 0.45, silencioMax: 0.3, silencioDeja: 0.08, recursosModo: 'corte', recursoDuracion: 2.5, musicaVolumen: 0.15,
+    },
+    prompt: 'Edita el reel en el estilo de mirkovgna (IA para creadores, en español de España). Talking head en un estudio de creador con luz de ambiente AZUL y NARANJA (prácticos de neón, pósteres, mucho bokeh), jersey claro y un micro de pódcast grande delante. Alrededor de él flotan elementos de interfaz con BRILLO y aberración cromática: chips verde lima con la forma de onda de un sonido, clips de una línea de tiempo. Las explicaciones van a PANTALLA COMPLETA sobre un DEGRADADO oscuro de negro a ámbar/marrón: el logo de la herramienta que brilla, una línea que se convierte en forma de onda, tarjetas que caen en perspectiva 3D, y la interfaz RECREADA paso a paso (el modal de «Agregar conector personalizado» con la URL del MCP, el chat con el prompt, el botón que se pulsa) con un CURSOR grande que hace clic y zooms suaves que siguen al cursor; todo en paneles de cristal esmerilado con esquinas redondeadas. Subtítulos de 2-4 palabras en minúscula, blancos, sans fina-media, pequeños, hacia el centro (a la altura del pecho), sin resalte. Ritmo: un cambio cada ~2 s (56 s, ~26 cambios) y un punch-in fuerte al final. Cierre: la ficha de su perfil con el enlace rodeado en rojo y, si hay patrocinio, las tarjetas de precios en cristal. Música: una pista con licencia por debajo. [Volumen y cortes a la música: ajustar.]' + SOLO_ESTILO,
+  },
+  {
+    clave: 'matturbann',
+    nombre: 'matturbann',
+    nicho: 'consejos de filmmaking · HUD de cámara y una palabra',
+    tema: 'filmmaking',
+    idioma: 'en',
+    enlace: ig('matturbann'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DgaXbc8iwAB', url: 'https://www.instagram.com/reel/DgaXbc8iwAB/', caption: 'I bet you’re making at least one of these 5 video mistakes', likes: 80 },
+    ],
+    // 61 s y ~17 cambios: uno cada ~3,5 s; un sitio distinto por cada error.
+    // UNA palabra grande en blanco, a la altura del pecho.
+    estilo: {
+      palabrasPorBloque: 1, mayusculas: false, colorTexto: '#FFFFFF', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 66, borde: 2, posicion: 70, zoom: true, zoomCada: 3, zoomFactor: 1.06,
+      pausaFrase: 0.4, silencioMax: 0.3, silencioDeja: 0.08, recursosModo: 'corte', recursoDuracion: 2, musicaVolumen: 0.1,
+    },
+    prompt: 'Edita el reel en el estilo de matturbann (errores de vídeo para filmmakers, en inglés). Lista numerada («5 errores») y UN SITIO DISTINTO por cada punto (el sofá, la mesa de la cocina, fuera, el salón con el gimbal), siempre con la misma ropa; planos con GRAN ANGULAR, a veces en contrapicado, y primeros planos a mano cuando enseña algo (los dedos marcan el número). El primer plano lleva un HUD de VISOR de cámara: esquinas de encuadre, «● REC» y el código de tiempo arriba, y abajo «S-Log3 · ISO 800 · 1/50 · F 2.8 · 24p». Cada concepto se ENSEÑA con un panel oscuro translúcido de esquinas redondeadas, pequeño y arriba: falso color encima de la imagen, «tu cámara S-Log3 → tu LUT» con una línea, barras de degradado 8-bit contra 10-bit, marcas de 30 fps contra 24 fps, tres filas de marcas para «Foreground / Subject / Background» en verde-amarillo, y una tarjeta con un plano de ejemplo en el centro. Subtítulos de UNA palabra, grandes, blancos, sans negrita, en minúscula, con sombra suave, a la altura del pecho. Ritmo: un cambio cada ~3,5 s (61 s, ~17 cambios). Color natural y luminoso, interiores claros. [Música: no verificada; el audio es original.]' + SOLO_ESTILO,
+  },
+
+  // ── Familia 3 · Cinematográfico sobrio ────────────────────────────────────
+  {
+    // El reel es un CLIP del pódcast Open Residency con Dan Martell, montado por
+    // @markbrazil: el estilo que se copia es el del clip.
+    clave: 'markbrazil',
+    nombre: 'markbrazil',
+    nicho: 'clips de pódcast de negocio · cine oscuro y rótulos en monoespaciada',
+    tema: 'negocio',
+    idioma: 'en',
+    enlace: ig('markbrazil'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'Df44JnMNUl7', url: 'https://www.instagram.com/reel/Df44JnMNUl7/', caption: 'Comment “DAN” for the full episode', likes: 1491 },
+    ],
+    // 27 s y ~4 cambios de plano: uno cada ~6 s. Subtítulo pequeño en
+    // minúscula; karaoke con lo que viene en gris; las cifras en rojo van por
+    // el prompt. El subtítulo real va al ~33 % de la altura: el motor, al 50.
+    estilo: {
+      palabrasPorBloque: 4, mayusculas: false, colorTexto: '#9A9A9A', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 48, borde: 0, posicion: 50, zoom: true, zoomCada: 6, zoomFactor: 1.04,
+      pausaFrase: 0.7, silencioMax: 0.5, silencioDeja: 0.15, recursosModo: 'corte', recursoDuracion: 4, musicaVolumen: 0.06,
+    },
+    prompt: 'Edita el reel en el estilo de markbrazil (clip de pódcast de negocio, en inglés). Plató OSCURO y sobrio: fondo gris liso, luz lateral dura, sombras profundas, color frío y desaturado, aspecto de cine. Planos cerrados del invitado con micro de pódcast en brazo, alternando dos ángulos (tres cuartos y perfil) con un acercamiento lento casi imperceptible; un plano GENERAL simétrico de los dos en la mesa con un charco de luz en el suelo y mucho aire encima. Rótulos de presentación tipo LOWER THIRD: una barra vertical ROJA fina y, a su lado, el nombre en MONOESPACIADA en mayúsculas con espaciado («DAN MARTELL») y el cargo en monoespaciada pequeña debajo; luego el mismo rótulo con el nombre del pódcast y «Full Conversation on YouTube». Cuando enumera pasos, aparecen en el aire del plano general como una LISTA con viñetas y una línea vertical que crece («• Click the button», «• Pay», y el último en rojo). Subtítulos PEQUEÑOS, en minúscula normal, sans limpia, a la altura del pecho o del micro (más arriba que el centro), en karaoke: lo dicho en blanco y lo que viene en gris; las cifras de dinero en ROJO («$60 million»). Ritmo pausado: un cambio de plano cada ~6 s (27 s, ~4 cambios), cortes limpios sin efectos. Cierre: CTA «comenta DAN para el episodio completo». [Música: no verificada; si la hay, muy baja.]' + SOLO_ESTILO,
+  },
+  {
+    clave: 'kevinyern',
+    nombre: 'kevinyern',
+    nicho: 'convertir tu habilidad en negocio · una toma a contraluz',
+    tema: 'negocio',
+    idioma: 'es',
+    enlace: ig('kevinyern'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DcYwofgOm_z', url: 'https://www.instagram.com/reel/DcYwofgOm_z/', caption: '3 sencillos pasos para hacer de tu habilidad un negocio', likes: 140 },
+    ],
+    // 64 s y ~6 cortes: uno cada ~10 s, entre dos encuadres. Subtítulo
+    // diminuto sobre el pecho; los titulares de dos pesos van por el prompt.
+    estilo: {
+      palabrasPorBloque: 4, mayusculas: false, colorTexto: '#FFFFFF', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 48, borde: 0, posicion: 57, zoom: true, zoomCada: 8, zoomFactor: 1.08,
+      pausaFrase: 0.7, silencioMax: 0.5, silencioDeja: 0.15, recursosModo: 'corte', recursoDuracion: 3, musicaVolumen: 0.08,
+    },
+    prompt: 'Edita el reel en el estilo de kevinyern (negocio para freelancers, en español). UNA sola escena cinematográfica: él de pie, plano medio, delante de una ventana con cortinas finas a CONTRALUZ (fondo quemado y suave, cara bien expuesta), camiseta negra lisa, manos que acompañan; color oscuro y contrastado, piel cálida. Sin b-roll ni gráficos: solo se corta entre DOS ENCUADRES (medio y algo más cerrado) cada ~10 s (64 s, ~6 cortes). Subtítulos DIMINUTOS en minúscula normal, sans fina blanca, a la altura del pecho, discretos. En las frases fuerza, un TITULAR de dos pesos encima del pecho: una línea grande en sans muy gruesa (en mayúsculas para la etiqueta, «#1 HACK», «TODO EL PAQUETE», o en negrita normal, «Sube el precio») y una línea pequeña y fina debajo o encima («deja de vender un vídeo», «con el siguiente», «Estas cobrando»). Ritmo pausado, cortes limpios, nada de zoom brusco. Estructura en pasos numerados. [Música: no verificada; si la hay, muy baja.]' + SOLO_ESTILO,
+  },
+
+  // ── Familia 4 · Tipografía protagonista ───────────────────────────────────
+  {
+    clave: 'guille.colladomk',
+    nombre: 'guille.colladomk',
+    nicho: 'equipo para crear contenido · titulares gigantes detrás de la cabeza',
+    tema: 'creadores',
+    idioma: 'es',
+    enlace: ig('guille.colladomk'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DdRsQsdEVIT', url: 'https://www.instagram.com/reel/DdRsQsdEVIT/', caption: 'Comenta equipo y te envío la lista completa y una alternativa más barata', likes: 952 },
+    ],
+    // 9,4 s y UNA sola toma, sin cortes. El texto es el montaje: palabras
+    // grandes en amarillo, de una en una. Los titulares de arriba y el texto
+    // detrás de la cabeza van por el prompt (el motor no baja del 50 %).
+    estilo: {
+      palabrasPorBloque: 1, mayusculas: true, colorTexto: '#FFD43B', colorResalte: '#FFD43B', colorBorde: '#000000',
+      tamano: 110, borde: 0, posicion: 50, zoom: false,
+      pausaFrase: 0.4, silencioMax: 0.3, silencioDeja: 0.08, recursosModo: 'corte', recursoDuracion: 1.5, musicaVolumen: 0.12,
+    },
+    prompt: 'Edita el reel en el estilo de guille.colladomk (equipo para crear contenido, en español; reel muy corto, ~9 s, que lleva a un carrusel). UNA sola toma, sin cortes: cámara en mano MUY cerca y con GRAN ANGULAR (la cara un poco deformada), él hablando y enseñando el equipo con las manos; colores cálidos y saturados (camiseta naranja, salón con muebles naranjas y alfombra de rayas). El texto ES el montaje: TITULARES enormes en sans condensada muy gruesa, en MAYÚSCULAS y AMARILLO (#FFD43B), en el tercio de arriba, que se van APILANDO palabra a palabra al ritmo de la voz («CON / QUE / GRABO / MIS / VIDEOS») y se colocan DETRÁS DE SU CABEZA (recorte de la persona por delante del texto). Acentos: una palabra en letra MANUSCRITA blanca cruzada encima («creación de», «esta») y una segunda línea pequeña en blanco condensado («DE LOS PRODUCTOS»). Al final, «DESLIZA →» grande en amarillo con una raya, para que pasen al carrusel. Sin subtítulo palabra a palabra aparte: los titulares lo cubren. Gancho en 1 s: el tema en grande («EQUIPO creación de CONTENIDO»). CTA en el texto de la publicación: «comenta EQUIPO». [Música: no verificada.]' + SOLO_ESTILO,
+  },
+  {
+    clave: 'ramiro.contenido',
+    nombre: 'ramiro.contenido',
+    nicho: 'mentalidad emocional · vídeo en tarjeta sobre negro con clips de cine',
+    tema: 'mentalidad',
+    idioma: 'es',
+    enlace: ig('ramiro.contenido'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DgRIsv5KLvM', url: 'https://www.instagram.com/reel/DgRIsv5KLvM/', caption: 'Sin texto en la publicación (gancho en pantalla: «que dice… que un hombre…»)', likes: 13000 },
+    ],
+    // 46 s; corta entre él y un plano de cine cada ~3–4 s. Subtítulo blanco
+    // en minúscula centrado en la tarjeta; la palabra emocional en rojo (la
+    // cursiva manuscrita y la tarjeta sobre negro van por el prompt).
+    estilo: {
+      palabrasPorBloque: 3, mayusculas: false, colorTexto: '#FFFFFF', colorResalte: '#E3141B', colorBorde: '#000000',
+      tamano: 64, borde: 0, posicion: 52, zoom: false,
+      pausaFrase: 0.6, silencioMax: 0.4, silencioDeja: 0.12, recursosModo: 'corte', recursoDuracion: 3, musicaVolumen: 0.25,
+    },
+    prompt: 'Edita el reel en el estilo de ramiro.contenido (mentalidad y emoción, en español rioplatense). El vídeo NO llena la pantalla: va dentro de una TARJETA casi cuadrada (~85 % del ancho, esquinas redondeadas) centrada sobre NEGRO puro. Dentro se alternan dos cosas: él a cámara, sentado a una mesa con las manos juntas, fondo oscuro azulado y polo oscuro; y PLANOS DE CINE dramáticos (escenas íntimas, alguien al teléfono, un coche, un pasillo) que ilustran cada frase, uno cada ~3-4 s (46 s). Usa planos propios o de stock con licencia: los de películas tienen derechos. Los subtítulos son la pieza fuerte: sans negrita blanca con el interletraje apretado, centrados en la tarjeta, en DOS TAMAÑOS apilados (la palabra pequeña encima de la grande: «que / dice», «que un / hombre», «todos / los días»); la palabra EMOCIONAL de cada frase en ROJO (#E3141B) y en CURSIVA MANUSCRITA grande que se monta encima del texto blanco («alguien», «vago», «importe», «familia», «presión», «explicar»); las palabras golpe en MAYÚSCULAS gigantes («ROTO», «HERMANO»). Tono íntimo: color apagado, sin zoom, cortes suaves al ritmo de una música emotiva por debajo de la voz. [Música: no verificada; el audio es original.]' + SOLO_ESTILO,
+  },
+
+  // ── Familia 5 · Nativo, casi sin edición ──────────────────────────────────
+  {
+    clave: 'shelby.sapp',
+    nombre: 'shelby.sapp',
+    nicho: 'finanzas personales · plano fijo con rótulos de capítulo',
+    tema: 'negocio',
+    idioma: 'en',
+    enlace: ig('shelby.sapp'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'De2bgpmgdeQ', url: 'https://www.instagram.com/reel/De2bgpmgdeQ/', caption: 'the girls are using AI to do all of this in 2027 btw…', likes: 25000 },
+    ],
+    // 142 s en UN plano fijo con ~20 jump cuts para quitar pausas. Sin
+    // subtítulos quemados ni música: solo el título y los rótulos de cada
+    // capítulo (van por el prompt).
+    estilo: {
+      subtitulos: false, zoom: false,
+      pausaFrase: 0.8, silencioMax: 0.5, silencioDeja: 0.15, quitarTomas: true, quitarMuletillas: true,
+      recursosModo: 'corte', recursoDuracion: 3, musicaVolumen: 0,
+    },
+    prompt: 'Edita el reel en el estilo de shelby.sapp (finanzas personales, en inglés; formato «charla entre amigas», largo, ~2:20). UN solo plano FIJO y abierto: ella sentada con las piernas cruzadas en la cama de un dormitorio muy cuidado (dosel de tela, lámparas de mesilla, cuadros), el portátil en las piernas y el micro inalámbrico en la mano, como si fuera un micro de mano. Luz natural suave, color cálido y limpio. La única edición: JUMP CUTS para quitar pausas (~20 en 142 s, sin cambiar el encuadre) y texto mínimo en NEGRO en el tercio de arriba, sobre la pared clara: al principio, el TÍTULO en sans gruesa negra en minúscula, grande y en dos líneas («rich girl habits») con una línea pequeña debajo («to take into 2027»); luego, un RÓTULO por capítulo en letra normal pequeña y centrada («Habit 1: Know your monthly keep #», «Habit 2: Cut recurring charges»…), que se queda mientras habla de ese punto. SIN subtítulos palabra a palabra, sin música, sin zoom, sin b-roll: lo que vende es la naturalidad. Cuando enseña algo, gira el portátil hacia la cámara en el mismo plano. CTA hablado y en el texto de la publicación. [Si hay música, no se ha verificado.]' + SOLO_ESTILO,
+  },
+  {
+    clave: 'soybedia',
+    nombre: 'soybedia',
+    nicho: 'negocio para filmmakers · clip de videollamada sobre negro',
+    tema: 'filmmaking',
+    idioma: 'es',
+    enlace: ig('soybedia'),
+    confianza: 'alta',
+    reels: [
+      { shortcode: 'DgXQbQANGQJ', url: 'https://www.instagram.com/reel/DgXQbQANGQJ/', caption: 'Comenta GALEOTE y te envío el video donde te cuento cómo escalar tu negocio como filmmaker', likes: 8 },
+    ],
+    // 41 s y ni un corte: la grabación de la llamada tal cual. Subtítulo
+    // pequeño en blanco, justo debajo de la llamada; sin música.
+    estilo: {
+      palabrasPorBloque: 4, mayusculas: false, colorTexto: '#FFFFFF', colorResalte: '#FFFFFF', colorBorde: '#000000',
+      tamano: 48, borde: 0, posicion: 62, zoom: false,
+      pausaFrase: 0.8, silencioMax: 0.6, silencioDeja: 0.2, recursosModo: 'corte', recursoDuracion: 3, musicaVolumen: 0,
+    },
+    prompt: 'Edita el reel en el estilo de soybedia (mentoría de negocio para filmmakers, en español; testimonio de una llamada). Lienzo vertical NEGRO y, en el centro, la GRABACIÓN horizontal de una VIDEOLLAMADA (16:9, las dos ventanas lado a lado: el alumno con cascos y él en su estudio) a todo el ancho y con las esquinas redondeadas. Encima de la llamada, un TITULAR fijo en dos líneas, blanco, sans limpia, con las CIFRAS en negrita («Filmmaker: de **300 EUR** a **1.700 EUR**/mes en 3 meses»). Debajo, los subtítulos PEQUEÑOS en minúscula, blancos, de 3-5 palabras. Sin cortes (41 s de una sola tirada: el momento más fuerte de la llamada), sin música, sin zoom: la credibilidad está en que es una conversación real. CTA en el texto de la publicación con palabra clave («comenta GALEOTE»).' + SOLO_ESTILO,
   },
 ]
 
