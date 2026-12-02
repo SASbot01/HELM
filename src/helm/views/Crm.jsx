@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Plus, Trash2, LayoutGrid, List, Search, Phone, Mail, Building2, Send,
-  Instagram, Globe, SlidersHorizontal, Package, MapPin,
+  Instagram, Globe, SlidersHorizontal, Package, MapPin, Clock, ArrowUpDown, X,
 } from 'lucide-react'
 import {
   supabase, fetchRows, fetchAllRows, fetchRowsOrError, insertRow, updateRow, deleteRow, fetchActivities,
@@ -25,6 +25,11 @@ import { withRole } from '../equipo/roles'
 import { sesionHelm } from '../permisos'
 import { pipelinesVisibles, veTodos } from '../crm/visibilidadMiembro'
 import Adjuntos from '../Adjuntos'
+import {
+  ultimaActualizacion, haceCuanto, fechaCompleta, ORDENES, ordenValido, siguienteOrden,
+  ordenarPorActualizacion, SEMAFORO, semaforoDe,
+} from '../crm/seguimiento'
+import '../crm/seguimiento.css'
 
 // WebSeller: el campo «Cambios para la web» y el ladder de niveles son suyos.
 const WEBSELLER_ID = 'eac2511a-3dda-47a5-88d4-a5550596b53f'
@@ -64,6 +69,19 @@ export default function Crm({ clientId }) {
   const [fServicio, setFServicio] = useState('__all__')
   const [fResponsable, setFResponsable] = useState('__all__')
   const [fSubetapa, setFSubetapa] = useState('__all__')
+
+  // Seguimiento (WebSeller, lo pidió su cold caller): fecha de la última
+  // actualización en cada tarjeta, ordenar por ella y semáforo de cualificación.
+  // El orden se recuerda por perfil en este navegador.
+  const seguimiento = clientId === WEBSELLER_ID
+  const claveOrden = `helm_crm_orden_${clientId}`
+  const [ordenes, setOrdenes] = useState({})   // por perfil, en esta pestaña
+  const orden = ordenes[clientId] ?? ordenValido(localStorage.getItem(claveOrden))
+  function cambiarOrden() {
+    const k = siguienteOrden(orden)
+    setOrdenes(o => ({ ...o, [clientId]: k }))
+    localStorage.setItem(claveOrden, k)
+  }
 
   // TODOS los contactos del perfil (paginado): con muchos leads, el límite de
   // 500 de fetchRows dejaba fuera los más viejos y las columnas trabajadas
@@ -145,7 +163,7 @@ export default function Crm({ clientId }) {
   const filtered = useMemo(() => {
     if (!rows) return null
     const q = query.toLowerCase().trim()
-    return rows.filter(r => {
+    const lista = rows.filter(r => {
       if (pipeline && pipelineDe(r, pipelines).id !== pipeline.id) return false
       if (fServicio !== '__all__' && (r.service_id || '') !== fServicio) return false
       if (fResponsable !== '__all__' && (r.assigned_to || '').trim() !== fResponsable) return false
@@ -155,7 +173,9 @@ export default function Crm({ clientId }) {
         .some(v => (v || '').toLowerCase().includes(q))
         || (Array.isArray(r.tags) && r.tags.some(t => String(t).toLowerCase().includes(q)))
     })
-  }, [rows, query, fServicio, fResponsable, fSubetapa, pipeline, pipelines])
+    // Ordenar aquí ordena a la vez cada columna del tablero y la lista.
+    return seguimiento ? ordenarPorActualizacion(lista, orden) : lista
+  }, [rows, query, fServicio, fResponsable, fSubetapa, pipeline, pipelines, seguimiento, orden])
 
   const byStage = useMemo(() => {
     const map = Object.fromEntries(stages.map(s => [s.key, []]))
@@ -340,6 +360,15 @@ export default function Crm({ clientId }) {
             ))}
           </select>
         )}
+        {seguimiento && (
+          <button
+            className={'helm-btn' + (orden !== 'llegada' ? ' helm-orden-on' : '')}
+            onClick={cambiarOrden}
+            title={`Ordena cada columna por la última actualización del lead. Ahora: ${ORDENES.find(o => o.key === orden).label}. Pulsa para cambiar.`}
+          >
+            <ArrowUpDown size={15} />{ORDENES.find(o => o.key === orden).corto}
+          </button>
+        )}
         {hayFiltro && (
           <button className="helm-btn" onClick={() => { setFServicio('__all__'); setFResponsable('__all__'); setFSubetapa('__all__') }}>
             Limpiar filtros
@@ -386,6 +415,13 @@ export default function Crm({ clientId }) {
                       onClick={() => setActive(r)}
                     >
                       <div className="helm-kcard-top">
+                        {seguimiento && semaforoDe(r) && (
+                          <span
+                            className={'helm-semaforo-dot ' + semaforoDe(r).key}
+                            title={semaforoDe(r).label}
+                            aria-label={semaforoDe(r).label}
+                          />
+                        )}
                         <b>{r.name}</b>
                         {Number(r.deal_value) > 0 && <span className="helm-kcard-val">{money(r.deal_value)}</span>}
                       </div>
@@ -417,6 +453,7 @@ export default function Crm({ clientId }) {
                           {r.tags.slice(0, 3).map(t => <span key={t} className="helm-tag">{t}</span>)}
                         </div>
                       )}
+                      {seguimiento && <Actualizado c={r} />}
                     </div>
                   ))}
                   {cards.length === 0 && <div className="helm-col-empty">Suelta aquí</div>}
@@ -434,7 +471,9 @@ export default function Crm({ clientId }) {
               <thead>
                 <tr>
                   <th>Nombre</th><th>Empresa</th><th>Email</th><th>Teléfono</th>
-                  <th>Servicio</th><th>Responsable</th><th>Etapa</th><th>Valor</th><th></th>
+                  <th>Servicio</th><th>Responsable</th><th>Etapa</th><th>Valor</th>
+                  {seguimiento && <th>Actualizado</th>}
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
@@ -450,6 +489,12 @@ export default function Crm({ clientId }) {
                       <td>{r.assigned_to || '—'}</td>
                       <td><span className={'helm-chip ' + (st?.tone || '')}>{st?.label}</span></td>
                       <td className="helm-num">{Number(r.deal_value) > 0 ? money(r.deal_value) : '—'}</td>
+                      {seguimiento && (
+                        <td title={fechaCompleta(ultimaActualizacion(r))}>
+                          {semaforoDe(r) && <span className={'helm-semaforo-dot ' + semaforoDe(r).key} title={semaforoDe(r).label} />}
+                          {' '}{haceCuanto(ultimaActualizacion(r)) || '—'}
+                        </td>
+                      )}
                       <td><Trash2 size={15} className="helm-x" onClick={e => { e.stopPropagation(); remove(r.id) }} /></td>
                     </tr>
                   )
@@ -496,6 +541,7 @@ export default function Crm({ clientId }) {
           people={people}
           sales={sales}
           webSeller={clientId === WEBSELLER_ID}
+          seguimiento={seguimiento}
           onClose={() => setActive(null)}
           onMove={moveTo}
           onSaved={(patch) => { setRows(rs => rs.map(r => r.id === active.id ? { ...r, ...patch } : r)); setActive(a => ({ ...a, ...patch })) }}
@@ -563,7 +609,7 @@ function NewContactModal({ rows, stages, services, onClose, onCreate }) {
 // ── Ficha ──────────────────────────────────────────────────────────────────
 function ContactDrawer({
   contact, rows, stages, substages, services, people, sales, pipelines,
-  onClose, onMove, onMovePipeline, onSaved, onDelete, webSeller = false,
+  onClose, onMove, onMovePipeline, onSaved, onDelete, webSeller = false, seguimiento = false,
 }) {
   const [form, setForm] = useState(() => toForm(contact, stages))
   const [touched, setTouched] = useState(false)
@@ -588,6 +634,27 @@ function ContactDrawer({
   )
   const [cambiosSaving, setCambiosSaving] = useState(false)
   const [cambiosSaved, setCambiosSaved] = useState(false)
+
+  // ── Semáforo de cualificación ───────────────────────────────────────────────
+  // Se guarda al pulsar (como la etapa), sin pasar por «Guardar cambios»: es lo
+  // que el cold caller marca justo después de colgar. Pulsar el color que ya
+  // está, o la ×, lo quita. Cuenta como actualización del lead (updated_at).
+  const [semaforoGuardando, setSemaforoGuardando] = useState(false)
+  async function marcarSemaforo(key) {
+    const nuevo = contact.cualificacion === key ? null : key
+    const antes = { cualificacion: contact.cualificacion ?? null, updated_at: contact.updated_at }
+    const patch = { cualificacion: nuevo, updated_at: new Date().toISOString() }
+    setSemaforoGuardando(true); setError(null)
+    onSaved(patch)
+    try {
+      await updateRow('crm_contacts', contact.id, patch)
+    } catch (err) {
+      onSaved(antes)
+      setError('No se pudo guardar el semáforo: ' + (err?.message || 'error'))
+    } finally {
+      setSemaforoGuardando(false)
+    }
+  }
 
   async function guardarCambiosWeb() {
     setCambiosSaving(true); setError(null)
@@ -801,6 +868,37 @@ function ContactDrawer({
         </div>
       )}
 
+      {seguimiento && (
+        <div className="helm-substages helm-semaforo">
+          <small>Cualificación</small>
+          <div className="helm-semaforo-botones" role="group" aria-label="Semáforo de cualificación">
+            {SEMAFORO.map(s => (
+              <button
+                key={s.key} type="button"
+                className={'helm-semaforo-btn ' + s.key + (contact.cualificacion === s.key ? ' on' : '')}
+                onClick={() => marcarSemaforo(s.key)}
+                disabled={semaforoGuardando}
+                aria-pressed={contact.cualificacion === s.key}
+                title={contact.cualificacion === s.key ? `${s.label} · pulsa para quitarlo` : s.label}
+              >
+                <span className="helm-semaforo-luz" />{s.label}
+              </button>
+            ))}
+            {semaforoDe(contact) && (
+              <button
+                type="button" className="helm-semaforo-quitar"
+                onClick={() => marcarSemaforo(contact.cualificacion)}
+                disabled={semaforoGuardando}
+                title="Quitar el semáforo" aria-label="Quitar el semáforo"
+              ><X size={13} /></button>
+            )}
+          </div>
+          <span className="helm-semaforo-act" title={fechaCompleta(ultimaActualizacion(contact))}>
+            <Clock size={11} />Actualizado {haceCuanto(ultimaActualizacion(contact))}
+          </span>
+        </div>
+      )}
+
       {/* Resumen comercial: qué tiene contratado y cuánto ha dejado. Es lo que
           pedía el informe al abrir un lead. */}
       <div className="helm-lead-summary">
@@ -921,6 +1019,19 @@ function ContactDrawer({
       </div>
       </>}
     </Drawer>
+  )
+}
+
+// La fecha de la última actualización, al pie de la tarjeta. La de hoy se
+// destaca: de un vistazo se ve qué se ha trabajado ya en el día.
+function Actualizado({ c }) {
+  const t = ultimaActualizacion(c)
+  const texto = haceCuanto(t)
+  if (!texto) return null
+  return (
+    <div className={'helm-kcard-act' + (texto.startsWith('hoy') ? ' hoy' : '')} title={`Última actualización: ${fechaCompleta(t)}`}>
+      <Clock size={11} />{texto}
+    </div>
   )
 }
 

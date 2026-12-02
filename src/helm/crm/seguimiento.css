@@ -1,0 +1,72 @@
+/* HELM — seguimiento de leads en el CRM (crm/seguimiento.js): fecha de la
+   última actualización en la tarjeta, botón de orden y semáforo de
+   cualificación. En su propio fichero para no tocar theme.css ni tema.css. */
+
+/* El ámbar del tema tira a naranja: el semáforo usa un amarillo de verdad. */
+.helm {
+  --sem-rojo: var(--red, #f0616a);
+  --sem-amarillo: #f2c94c;
+  --sem-verde: var(--green, #4cc38a);
+}
+
+/* Punto de color en la tarjeta, delante del nombre. */
+.helm-semaforo-dot {
+  display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+  background: var(--text-mut);
+  vertical-align: middle;
+}
+.helm-semaforo-dot.rojo     { background: var(--sem-rojo);     box-shadow: 0 0 6px color-mix(in srgb, var(--sem-rojo) 55%, transparent); }
+.helm-semaforo-dot.amarillo { background: var(--sem-amarillo); box-shadow: 0 0 6px color-mix(in srgb, var(--sem-amarillo) 55%, transparent); }
+.helm-semaforo-dot.verde    { background: var(--sem-verde);    box-shadow: 0 0 6px color-mix(in srgb, var(--sem-verde) 55%, transparent); }
+.helm-kcard-top .helm-semaforo-dot { margin-right: -2px; }
+.helm-kcard-top b { flex: 1; min-width: 0; }
+
+/* Pie de la tarjeta: cuándo se tocó por última vez. */
+.helm-kcard-act {
+  display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+  margin-top: 7px; font-size: 11px; color: var(--text-mut);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.helm-kcard-act.hoy { color: var(--sem-verde); }
+
+/* Botón de orden activo (distinto de «Orden de llegada»). */
+.helm-btn.helm-orden-on {
+  border-color: var(--cyan);
+  background: color-mix(in srgb, var(--cyan) 10%, transparent);
+  color: var(--text);
+}
+
+/* Semáforo en la ficha. */
+.helm-semaforo-botones { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.helm-semaforo-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 11px; border-radius: var(--radius-sm); cursor: pointer; font-family: inherit; font-size: 13px;
+  background: var(--panel-2); border: 1px solid var(--border-2); color: var(--text-dim);
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+.helm-semaforo-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.helm-semaforo-btn:disabled { cursor: progress; opacity: .7; }
+.helm-semaforo-luz {
+  width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0;
+  background: transparent; border: 2px solid var(--text-mut);
+}
+.helm-semaforo-btn.rojo .helm-semaforo-luz     { border-color: var(--sem-rojo); }
+.helm-semaforo-btn.amarillo .helm-semaforo-luz { border-color: var(--sem-amarillo); }
+.helm-semaforo-btn.verde .helm-semaforo-luz    { border-color: var(--sem-verde); }
+.helm-semaforo-btn.on { color: var(--text); }
+.helm-semaforo-btn.rojo.on     { border-color: var(--sem-rojo);     background: color-mix(in srgb, var(--sem-rojo) 14%, transparent); }
+.helm-semaforo-btn.amarillo.on { border-color: var(--sem-amarillo); background: color-mix(in srgb, var(--sem-amarillo) 14%, transparent); }
+.helm-semaforo-btn.verde.on    { border-color: var(--sem-verde);    background: color-mix(in srgb, var(--sem-verde) 14%, transparent); }
+.helm-semaforo-btn.rojo.on .helm-semaforo-luz     { background: var(--sem-rojo); }
+.helm-semaforo-btn.amarillo.on .helm-semaforo-luz { background: var(--sem-amarillo); }
+.helm-semaforo-btn.verde.on .helm-semaforo-luz    { background: var(--sem-verde); }
+.helm-semaforo-quitar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: var(--radius-sm); cursor: pointer;
+  background: transparent; border: 1px solid var(--border-2); color: var(--text-mut);
+}
+.helm-semaforo-quitar:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.helm-semaforo-act {
+  display: inline-flex; align-items: center; gap: 4px; margin-top: 8px;
+  font-size: 11.5px; color: var(--text-mut);
+}
