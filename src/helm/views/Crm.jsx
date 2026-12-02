@@ -10,12 +10,13 @@ import {
   Instagram, Globe, SlidersHorizontal, Package, MapPin,
 } from 'lucide-react'
 import {
-  supabase, fetchRows, fetchRowsOrError, insertRow, updateRow, deleteRow, fetchActivities,
+  supabase, fetchRows, fetchAllRows, fetchRowsOrError, insertRow, updateRow, deleteRow, fetchActivities,
   money, fmtDate, isSaleCancelled,
 } from '../lib'
 import { Panel, Empty, Modal, Field, Input, Textarea, Select, Tabs, Kpi, Drawer, FormNote } from '../ui'
 import { EMPTY_CONTACT, validate, toRow, toForm } from '../crm/contact'
 import { ContactFields } from '../crm/ContactFields'
+import { infoContacto } from '../crm/infoContacto'
 import {
   loadPipelines, normalizeStage, stageOf, pipelineDe, WON_KEYS, LOST_KEYS,
 } from '../crm/pipeline'
@@ -64,7 +65,10 @@ export default function Crm({ clientId }) {
   const [fResponsable, setFResponsable] = useState('__all__')
   const [fSubetapa, setFSubetapa] = useState('__all__')
 
-  const load = () => fetchRows('crm_contacts', clientId).then(setRows)
+  // TODOS los contactos del perfil (paginado): con muchos leads, el límite de
+  // 500 de fetchRows dejaba fuera los más viejos y las columnas trabajadas
+  // (interesado, contactado…) salían vacías aunque estuvieran en la base.
+  const load = () => fetchAllRows('crm_contacts', clientId).then(setRows)
 
   useEffect(() => {
     load()
@@ -717,6 +721,12 @@ function ContactDrawer({
 
   const respuestaActiva = respuestas.find(r => r.id === dtab) || null
 
+  // La pestaña «Info»: lo que trae custom_fields (alta de la School,
+  // prospección…) en campos con nombre, en vez de la línea de las notas. Solo
+  // sale si hay algo más que el «De dónde vino».
+  const info = useMemo(() => infoContacto(contact), [contact])
+  const conInfo = info.some(b => b.key !== 'utm')
+
   return (
     <Drawer
       title={contact.name}
@@ -733,14 +743,19 @@ function ContactDrawer({
         )
       }
     >
-      {tabsFormularios.length > 0 && (
+      {(tabsFormularios.length > 0 || conInfo) && (
         <Tabs
           value={dtab} onChange={setDtab}
-          tabs={[{ key: 'ficha', label: 'Ficha' }, ...tabsFormularios]}
+          tabs={[
+            { key: 'ficha', label: 'Ficha' },
+            ...(conInfo ? [{ key: 'info', label: 'Info' }] : []),
+            ...tabsFormularios,
+          ]}
         />
       )}
 
-      {respuestaActiva ? <RespuestaFormulario resp={respuestaActiva} /> : <>
+      {dtab === 'info' && conInfo ? <InfoContacto bloques={info} />
+        : respuestaActiva ? <RespuestaFormulario resp={respuestaActiva} /> : <>
       <div className="helm-drawer-stage">
         {stages.map(s => (
           <button
@@ -907,6 +922,32 @@ function ContactDrawer({
       </>}
     </Drawer>
   )
+}
+
+// La pestaña «Info»: los bloques de ../crm/infoContacto, en solo lectura y con
+// el mismo aspecto que las respuestas de un formulario.
+function InfoContacto({ bloques }) {
+  const pinta = (c) => {
+    if (c.tipo === 'fecha') {
+      const d = new Date(c.valor)
+      return `${fmtDate(c.valor)} · ${d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`
+    }
+    if (c.tipo === 'enlace') return <a href={c.valor} target="_blank" rel="noopener noreferrer">{c.valor}</a>
+    return c.valor
+  }
+  return bloques.map(b => (
+    <div key={b.key}>
+      <div className="helm-drawer-section">{b.titulo}</div>
+      <div className="helm-form-resp">
+        {b.campos.map(c => (
+          <div key={c.key} className="helm-form-resp-item">
+            <small>{c.label}</small>
+            <div className={c.tipo === 'enlace' || b.key === 'utm' ? 'helm-form-resp-mono' : undefined}>{pinta(c)}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  ))
 }
 
 // Las respuestas de un formulario, en solo lectura. El orden lo manda la

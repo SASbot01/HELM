@@ -97,6 +97,8 @@ const normalizaFila = (row) => ({
   id: row.id,
   name: row.name || 'Pipeline',
   isDefault: Boolean(row.is_default),
+  // Miembro (helm_team) que lo lleva, aunque el pipeline no tenga su nombre.
+  responsableId: row.responsable_id || null,
   stages: (Array.isArray(row.stages) && row.stages.length ? row.stages : DEFAULT_STAGES)
     .map(s => ({ key: s.key, label: s.label, tone: s.tone ?? '' })),
   substages: (row.substages && typeof row.substages === 'object') ? row.substages : {},
@@ -116,7 +118,7 @@ export const PIPELINE_VIRTUAL = {
 /** Todos los pipelines del perfil, el por defecto primero. */
 export async function loadPipelines(clientId) {
   const { data, error } = await supabase
-    .from('crm_pipelines').select('id, name, stages, substages, is_default')
+    .from('crm_pipelines').select('id, name, stages, substages, is_default, responsable_id')
     .eq('client_id', clientId)
     .order('is_default', { ascending: false })
     .order('created_at', { ascending: true })
