@@ -39,7 +39,7 @@ import {
   ESTILO_POR_DEFECTO, RANGOS_ESTILO, normalizaEstilo, ESTADOS_EDICION, EN_MARCHA, MAX_MB_SUBIDA, DIAS_GUARDADO,
   MODOS_RECURSOS, POSICIONES_LOGO,
 } from './editor/estilo'
-import { ESTILOS_REFERENCIA, TEMAS, IDIOMAS, buscaReferencia } from './editor/estilos-referencia'
+import { TEMAS, IDIOMAS, buscaReferencia, referenciasPermitidas } from './editor/estilos-referencia'
 import './editorReel.css'
 
 const MB = 1048576
@@ -234,8 +234,27 @@ function usePrecios(clientId) {
   return [precios, cargar]
 }
 
+// Los estilos de la galería que ve este perfil: su lista (clients.config.
+// editor_estilos_ref, la da GET ?action=estilos) o, sin lista, todos.
+// undefined mientras se pregunta; si la pregunta falla, todos (el servidor
+// vuelve a mirar la lista al crear).
+function useReferencias(clientId) {
+  const [estilos, setEstilos] = useState(undefined)
+  useEffect(() => {
+    let vivo = true
+    setEstilos(undefined)
+    editorApi.estilos(clientId).then(
+      d => { if (vivo) setEstilos(referenciasPermitidas(d?.referencias)) },
+      () => { if (vivo) setEstilos(referenciasPermitidas(null)) },
+    )
+    return () => { vivo = false }
+  }, [clientId])
+  return estilos
+}
+
 export default function EditorReel({ clientId, client, onVolver }) {
   const { ediciones, error, recargar } = useEdiciones(clientId)
+  const referencias = useReferencias(clientId)
   const [precios, recargarPrecios] = usePrecios(clientId)
   const [taller, setTaller] = useState(null) // { referencia, retomar, vez }
   const [activa, setActiva] = useState(null) // la edición que sube el taller
@@ -305,7 +324,7 @@ export default function EditorReel({ clientId, client, onVolver }) {
       ) : (
         <>
           <ComoFunciona />
-          <Galeria onCrear={(e) => abre(e)} onMiEstilo={() => abre(null)} />
+          <Galeria estilos={referencias} onCrear={(e) => abre(e)} onMiEstilo={() => abre(null)} />
         </>
       )}
 
@@ -362,13 +381,14 @@ function ComoFunciona() {
 
 // ── La galería de estilos ───────────────────────────────────────────────────
 
-const IDIOMAS_CON_ESTILOS = Object.entries(IDIOMAS).filter(([k]) => ESTILOS_REFERENCIA.some(e => e.idioma === k))
-const TEMAS_CON_ESTILOS = Object.entries(TEMAS).filter(([k]) => ESTILOS_REFERENCIA.some(e => e.tema === k))
-
-function Galeria({ onCrear, onMiEstilo }) {
+// `estilos` son los que ve el perfil (useReferencias); undefined = cargando.
+function Galeria({ estilos, onCrear, onMiEstilo }) {
   const [idioma, setIdioma] = useState('')
   const [tema, setTema] = useState('')
-  const lista = ESTILOS_REFERENCIA.filter(e => (!idioma || e.idioma === idioma) && (!tema || e.tema === tema))
+  const todos = estilos || []
+  const idiomasConEstilos = Object.entries(IDIOMAS).filter(([k]) => todos.some(e => e.idioma === k))
+  const temasConEstilos = Object.entries(TEMAS).filter(([k]) => todos.some(e => e.tema === k))
+  const lista = todos.filter(e => (!idioma || e.idioma === idioma) && (!tema || e.tema === tema))
   return (
     <section className="ed-galeria" aria-labelledby="ed-galeria-titulo">
       <div className="ed-galeria-cab">
@@ -386,7 +406,7 @@ function Galeria({ onCrear, onMiEstilo }) {
       <div className="ed-filtros">
         <div className="ed-pills" role="group" aria-label="Idioma">
           <button type="button" className={`ed-pill${!idioma ? ' on' : ''}`} aria-pressed={!idioma} onClick={() => setIdioma('')}>Todos</button>
-          {IDIOMAS_CON_ESTILOS.map(([k, t]) => (
+          {idiomasConEstilos.map(([k, t]) => (
             <button key={k} type="button" className={`ed-pill${idioma === k ? ' on' : ''}`} aria-pressed={idioma === k} onClick={() => setIdioma(idioma === k ? '' : k)}>
               {t}
             </button>
@@ -394,12 +414,14 @@ function Galeria({ onCrear, onMiEstilo }) {
         </div>
         <select className="ed-tema" value={tema} onChange={(ev) => setTema(ev.target.value)} aria-label="Tema">
           <option value="">Todos los temas</option>
-          {TEMAS_CON_ESTILOS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          {temasConEstilos.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
         </select>
-        <span className="ed-cuenta">{lista.length} {lista.length === 1 ? 'estilo' : 'estilos'}</span>
+        {estilos && <span className="ed-cuenta">{lista.length} {lista.length === 1 ? 'estilo' : 'estilos'}</span>}
       </div>
 
-      {lista.length ? (
+      {!estilos ? (
+        <p className="ed-ayuda"><Loader2 size={14} className="ed-gira" /> Cargando los estilos…</p>
+      ) : lista.length ? (
         <ul className="ed-refs">
           {lista.map(e => <TarjetaEstilo key={e.clave} e={e} onCrear={() => onCrear(e)} />)}
         </ul>

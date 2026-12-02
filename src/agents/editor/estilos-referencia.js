@@ -48,9 +48,18 @@
 // nadie. Un estilo es solo cómo se edita (y los reels de ejemplo son
 // referencias para sacarlo, no para copiarlos).
 //
+// Qué estilos ve cada perfil (2026-12-02): por defecto, todos. Un perfil puede
+// tener su propia lista de claves en `clients.config.editor_estilos_ref`
+// (CONFIG_ESTILOS_PERFIL); entonces su galería, la cuenta de su oficina y
+// «Crear» (api/editor.js lo comprueba también) se quedan en esos. La lista es
+// un dato del perfil, no del código: se pone con una migración o un
+// `update clients set config = config || '{"editor_estilos_ref": [...]}'`.
+// Elena Fontecha la tiene desde la migración 141.
+//
 // Uso:
 //   import { ESTILOS_REFERENCIA, TEMAS, IDIOMAS, buscaReferencia, estiloDeReferencia } from './editor/estilos-referencia'
 //   estiloDeReferencia('hormozi')   // → el estilo completo y válido, listo para el motor
+//   referenciasPermitidas(client.config?.editor_estilos_ref)   // → los estilos que ve ese perfil
 import { normalizaEstilo } from './estilo.js'
 
 // Lo que se añade a cada prompt: el estilo es la edición, no la persona.
@@ -1216,3 +1225,24 @@ export const buscaReferencia = (clave) => (clave ? ESTILOS_REFERENCIA.find(e => 
 
 /** El estilo completo y válido para el motor (el de HELM si la clave no existe). */
 export const estiloDeReferencia = (clave) => normalizaEstilo(buscaReferencia(clave)?.estilo || {})
+
+/** Dónde guarda un perfil su lista de estilos: `clients.config[CONFIG_ESTILOS_PERFIL]`. */
+export const CONFIG_ESTILOS_PERFIL = 'editor_estilos_ref'
+
+/**
+ * La lista de un perfil, limpia: las claves que existen, sin repetir, o null
+ * si el perfil no tiene lista (o la tiene vacía), que es «todos».
+ */
+export function clavesDePerfil(lista) {
+  if (!Array.isArray(lista) || !lista.length) return null
+  const quiere = new Set(lista.map(String))
+  return ESTILOS_REFERENCIA.filter(e => quiere.has(e.clave)).map(e => e.clave)
+}
+
+/** Los estilos que ve un perfil con esa lista, en el orden de la galería. */
+export function referenciasPermitidas(lista) {
+  const claves = clavesDePerfil(lista)
+  if (!claves) return ESTILOS_REFERENCIA
+  const si = new Set(claves)
+  return ESTILOS_REFERENCIA.filter(e => si.has(e.clave))
+}
