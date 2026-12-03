@@ -40,6 +40,12 @@ const ETAPAS = [
   ['seguimiento', /seguimiento|followup|follow[_-]?up|nurtur|pensar|pensand/i],
   ['contactado', /contact|calific|cualific|qualified|en[_-]?curso/i],
 ]
+// Los embudos de quien YA HA PAGADO: los alumnos de una formación (el embudo
+// «Alumnos» de silvestre, adonde va la iniciación de la academia) o uno de
+// postventa. A esa gente no se le hace seguimiento de venta (1-dic-2026, Alex:
+// «esto es cuando ya han pagado»).
+const POSTVENTA = /alumn|postventa/i
+
 function tipoEtapa(status) {
   const s = String(status || '')
   for (const [k, re] of ETAPAS) if (re.test(s)) return k
@@ -122,13 +128,20 @@ export default {
       .eq('client_id', clientId).order('created_at', { ascending: false }).limit(1000)
     if (error) throw error
     const porId = new Map((contactos || []).map(c => [c.id, c]))
+    // Quien está en un embudo de postventa no entra en ninguno de los tres
+    // motivos: ni «lleva días parado», ni el rescate de una llamada (sus
+    // sesiones no son llamadas de venta), ni «contesta al formulario» (la
+    // iniciación de los alumnos es un formulario de después de pagar).
+    const { data: embudos } = await supabase.from('crm_pipelines').select('id, name').eq('client_id', clientId)
+    const yaPagaron = new Set((embudos || []).filter(e => POSTVENTA.test(e.name || '')).map(e => e.id))
+    const esPostventa = (c) => Boolean(c?.pipeline_id && yaPagaron.has(c.pipeline_id))
 
     const candidatos = []
 
     // ── (a) Leads en etapa abierta sin movimiento desde hace ≥ diasFrio ───────
     for (const c of contactos || []) {
       const etapa = c.status || c.stage_key || 'lead'
-      if (CERRADAS.test(etapa)) continue
+      if (CERRADAS.test(etapa) || esPostventa(c)) continue
       const quieto = Math.floor((ahora - Date.parse(c.last_activity_at || c.created_at)) / DIA_MS)
       if (!(quieto >= diasFrio)) continue
       const tel = telDe(c)
@@ -163,6 +176,7 @@ export default {
       if (Date.parse(l.starts_at) >= ahora) continue
       if (l.contact_id && futurasPorContacto.has(l.contact_id)) continue
       const c = l.contact_id ? porId.get(l.contact_id) : null
+      if (esPostventa(c)) continue
       const tel = c ? telDe(c) : ''
       if (!c && !tel) continue // sin ficha ni teléfono no hay a quién escribir
       const nombre = c?.name || l.title || 'el lead'
@@ -203,7 +217,7 @@ export default {
       vistosContacto.add(r.contact_id)
       const c = porId.get(r.contact_id)
       if (!c) continue
-      if (CERRADAS.test(c.status || c.stage_key || '')) continue
+      if (CERRADAS.test(c.status || c.stage_key || '') || esPostventa(c)) continue
       if (contestado(r.contact_id, r.submitted_at)) continue
       const tel = telDe(c)
       candidatos.push({
