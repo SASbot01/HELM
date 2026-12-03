@@ -1,0 +1,189 @@
+// La hoja de Google de un perfil, copiada en su CRM (api/_lib/crm-hoja.js).
+// Lo que importa: que una segunda pasada sin cambios no escriba nada, que una
+// celda vacía no borre lo que HELM ya sabe y que una fila se enganche al
+// contacto que ya existía en vez de duplicarlo.
+import { describe, it, expect } from 'vitest'
+import {
+  leerCSV, tablaDe, planificar, importeDe, fechaDe, telDe, emailDe, etapaDe, hoyMadrid,
+} from '../api/_lib/crm-hoja.js'
+
+const STAGES = [
+  { key: 'lead', label: 'Lead' }, { key: 'contacted', label: 'Contactado' },
+  { key: 'interesado', label: 'Interesado' }, { key: 'won', label: 'Ganado' }, { key: 'lost', label: 'Perdido' },
+]
+const CONF = {
+  activo: true, hoja: 'HOJA1', pestana: '123',
+  columnas: { Nombre: 'name', Email: 'email', 'Teléfono': 'phone', Estado: 'status', Fecha: 'created_at', Objetivo: 'notes', Lesiones: 'notes' },
+  etapas: { 'Llamado': 'contacted', 'Cliente': 'won' },
+}
+const AHORA = new Date('2026-12-03T20:00:00Z')
+const CSV = [
+  'Nombre,Email,Teléfono,Estado,Fecha,Objetivo,Lesiones,Comercial',
+  'Ana Ruiz,ANA@x.com ,612 345 678,Llamado,15/11/2026,Perder 5 kg,,Pepe',
+  ',,,,,,,',
+  'Luis Gil,,+34 699 111 222,Cliente,03/12/2026,"Ganar músculo, sin prisa",Rodilla,',
+  'Sin datos,,,Nuevo,,,,',
+].join('\n')
+
+const tabla = (csv = CSV) => tablaDe(leerCSV(csv))
+let ids = 0
+/** Aplica el plan como lo haría la base, para encadenar pasadas. */
+function aplicar(contactos, plan) {
+  const porId = new Map(contactos.map(c => [c.id, { ...c }]))
+  for (const c of plan.crear) { const id = `c${++ids}`; porId.set(id, { id, created_at: AHORA.toISOString(), ...c.datos }) }
+  for (const a of [...plan.actualizar, ...plan.marcarFuera]) porId.set(a.id, { ...porId.get(a.id), ...a.patch })
+  return [...porId.values()]
+}
+const plan = (contactos, t = tabla(), conf = CONF, ahora = AHORA) =>
+  planificar({ tabla: t, contactos, conf, stages: STAGES, clientId: 'cli', ahora })
+
+describe('crm-hoja · lectura', () => {
+  it('guarda el número de fila de la hoja aunque haya filas vacías en medio', () => {
+    const t = tabla()
+    expect(t.registros.map(r => r.fila)).toEqual([2, 4, 5])
+    expect(t.registros[1].valores.Objetivo).toBe('Ganar músculo, sin prisa')
+  })
+  it('dos columnas con el mismo título no se pisan', () => {
+    expect(tablaDe(leerCSV('Notas,Notas,\n a , b ,c')).titulos).toEqual(['Notas', 'Notas (2)', 'Columna 3'])
+  })
+  it('importes, teléfonos y correos como los escribe una persona', () => {
+    expect(importeDe('1.200,50 €')).toBe(1200.5)
+    expect(importeDe('1200.50')).toBe(1200.5)
+    expect(importeDe('1.200')).toBe(1200)
+    expect(importeDe('97')).toBe(97)
+    expect(importeDe('gratis')).toBe(null)
+    expect(telDe('+34 612 34 56 78')).toBe('612345678')
+    expect(telDe('612')).toBe(null)
+    expect(emailDe(' Ana@X.com ')).toBe('ana@x.com')
+    expect(emailDe('ana@')).toBe(null)
+  })
+  it('fechas en hora de Madrid, con y sin horario de verano', () => {
+    expect(fechaDe('15/07/2026').iso).toBe('2026-07-15T10:00:00.000Z')
+    expect(fechaDe('15/01/2026').iso).toBe('2026-01-15T11:00:00.000Z')
+    expect(fechaDe('15/01/2026 18:30').iso).toBe('2026-01-15T17:30:00.000Z')
+    expect(fechaDe('2026-11-15').dia).toBe('2026-11-15')
+    expect(fechaDe('5-3-26').dia).toBe('2026-03-05')
+    expect(fechaDe('31/02/x')).toBe(null)
+    expect(hoyMadrid(new Date('2026-12-03T23:30:00Z'))).toBe('2026-12-04')
+  })
+  it('etapas por la tabla de la config o por el nombre de la etapa', () => {
+    expect(etapaDe('llamado', CONF.etapas, STAGES)).toBe('contacted')
+    expect(etapaDe('GANADO', {}, STAGES)).toBe('won')
+    expect(etapaDe('Nuevo', {}, STAGES)).toBe(null)
+    expect(etapaDe('x', { x: 'no-existe' }, STAGES)).toBe(null)
+  })
+})
+
+describe('crm-hoja · plan', () => {
+  it('primera pasada: crea lo nuevo y deja fuera la fila sin correo ni teléfono', () => {
+    const p = plan([])
+    expect(p.resumen).toMatchObject({ filas: 3, nuevos: 2, actualizados: 0, sinClave: 1 })
+    const ana = p.crear.find(c => c.clave === 'email:ana@x.com').datos
+    expect(ana).toMatchObject({ client_id: 'cli', name: 'Ana Ruiz', email: 'ana@x.com', phone: '612 345 678', status: 'contacted', source: 'Hoja de Google', notes: 'Objetivo: Perder 5 kg' })
+    expect(ana.created_at).toBe('2026-11-15T11:00:00.000Z') // de otro día: entra con su fecha
+    expect(ana.custom_fields.hoja).toMatchObject({ hoja: 'HOJA1', fila: 2, columnas: { Comercial: 'Pepe' } })
+    const luis = p.crear.find(c => c.clave === 'tel:699111222')
+    expect(luis.datos.status).toBe('won')
+    expect(luis.datos.notes).toBe('Objetivo: Ganar músculo, sin prisa\nLesiones: Rodilla')
+    expect(luis.historico).toBe(false) // es de hoy: entra con la hora de ahora
+    expect(luis.datos.created_at).toBeUndefined()
+    expect(p.avisos.join(' ')).toMatch(/sin correo ni teléfono.*5/)
+  })
+
+  it('una segunda pasada sin cambios no escribe nada', () => {
+    const tras1 = aplicar([], plan([]))
+    const p2 = plan(tras1)
+    expect(p2.crear).toHaveLength(0)
+    expect(p2.actualizar).toHaveLength(0)
+    expect(p2.marcarFuera).toHaveLength(0)
+    expect(p2.iguales).toBe(2)
+  })
+
+  it('si cambia una celda, solo se actualiza ese campo', () => {
+    const tras1 = aplicar([], plan([]))
+    const p2 = plan(tras1, tabla(CSV.replace('Llamado,15/11', 'Cliente,15/11')))
+    expect(p2.actualizar).toHaveLength(1)
+    expect(p2.actualizar[0]).toMatchObject({ campos: ['status'], etapa: { de: 'contacted', a: 'won' }, enlazaAhora: false })
+    expect(p2.actualizar[0].patch.updated_at).toBeDefined()
+  })
+
+  it('una celda vaciada en la hoja no borra el dato en HELM', () => {
+    const tras1 = aplicar([], plan([]))
+    const p2 = plan(tras1, tabla(CSV.replace('612 345 678', '')))
+    expect(p2.actualizar).toHaveLength(1)
+    expect(p2.actualizar[0].campos).toEqual([])
+    expect(p2.actualizar[0].patch.phone).toBeUndefined()
+  })
+
+  it('una fila se engancha al contacto que ya estaba en HELM (por correo o teléfono) en vez de duplicarlo', () => {
+    const existentes = [
+      { id: 'viejo1', email: 'ana@x.com', name: 'ANA', status: 'lead', source: 'stripe', tags: ['vip'], custom_fields: {}, created_at: '2026-08-01' },
+      { id: 'viejo2', email: 'otro@y.com', phone: '699111222', name: 'Luis', status: 'won', custom_fields: { maps_url: 'm' }, created_at: '2026-08-02' },
+    ]
+    const p = plan(existentes)
+    expect(p.crear).toHaveLength(0)
+    const ana = p.actualizar.find(a => a.id === 'viejo1')
+    expect(ana).toMatchObject({ enlazaAhora: true, etapa: { de: 'lead', a: 'contacted' } })
+    expect(ana.patch).toMatchObject({ name: 'Ana Ruiz', status: 'contacted' })
+    expect(ana.patch.source).toBeUndefined() // la hoja no trae origen: se queda el que tenía
+    const luis = p.actualizar.find(a => a.id === 'viejo2')
+    expect(luis.patch.custom_fields).toMatchObject({ maps_url: 'm', hoja: { clave: 'tel:699111222' } })
+    expect(luis.etapa).toBe(null)
+  })
+
+  it('si se corrige el correo de una fila, sigue siendo el mismo contacto (se reconoce por el teléfono)', () => {
+    const tras1 = aplicar([], plan([]))
+    const p2 = plan(tras1, tabla(CSV.replace('ANA@x.com', 'ana.ruiz@x.com')))
+    expect(p2.crear).toHaveLength(0)
+    expect(p2.actualizar).toHaveLength(1)
+    expect(p2.actualizar[0]).toMatchObject({ campos: ['email'], clave: 'email:ana.ruiz@x.com' })
+    expect(p2.marcarFuera).toHaveLength(0)
+  })
+
+  it('una fila que desaparece no se borra: se marca una sola vez y vuelve si reaparece', () => {
+    const tras1 = aplicar([], plan([]))
+    const sinLuis = CSV.split('\n').filter(l => !l.startsWith('Luis')).join('\n')
+    const p2 = plan(tras1, tabla(sinLuis))
+    expect(p2.marcarFuera).toHaveLength(1)
+    const tras2 = aplicar(tras1, p2)
+    expect(plan(tras2, tabla(sinLuis)).marcarFuera).toHaveLength(0)
+    const p4 = plan(tras2)
+    expect(p4.actualizar).toHaveLength(1)
+    expect(p4.actualizar[0].patch.custom_fields.hoja.fuera).toBeUndefined()
+  })
+
+  it('si un correo se repite en la hoja, manda la fila de más abajo', () => {
+    const csv = 'Nombre,Email,Estado\nAna vieja,ana@x.com,Llamado\nAna nueva,ana@x.com,Cliente'
+    const p = plan([], tabla(csv))
+    expect(p.crear).toHaveLength(1)
+    expect(p.crear[0].datos).toMatchObject({ name: 'Ana nueva', status: 'won' })
+    expect(p.avisos.join(' ')).toMatch(/repiten/)
+  })
+
+  it('una etapa que no existe no mueve al contacto y se avisa', () => {
+    const tras1 = aplicar([], plan([]))
+    const p2 = plan(tras1, tabla(CSV.replace('Llamado,15/11', 'En el limbo,15/11')))
+    expect(p2.actualizar[0].campos).toEqual([])
+    expect(p2.avisos.join(' ')).toMatch(/«En el limbo» sin equivalente/)
+  })
+
+  it('las etiquetas de la hoja se suman a las que ya tenía', () => {
+    const conf = { ...CONF, columnas: { Email: 'email', Etiquetas: 'tags' } }
+    const existentes = [{ id: 'v', email: 'ana@x.com', tags: ['vip'], custom_fields: {} }]
+    const p = plan(existentes, tabla('Email,Etiquetas\nana@x.com,"reto, madrid"'), conf)
+    expect(p.actualizar[0].patch.tags).toEqual(['vip', 'reto', 'madrid'])
+  })
+
+  it('sin columna de correo ni teléfono no se toca nada', () => {
+    expect(() => plan([], tabla(), { ...CONF, columnas: { Nombre: 'name' } })).toThrow(/correo ni teléfono/)
+  })
+
+  it('una config que apunta a un campo que no se puede rellenar se rechaza', () => {
+    expect(() => plan([], tabla(), { ...CONF, columnas: { ...CONF.columnas, Comercial: 'client_id' } })).toThrow(/no es un campo/)
+  })
+
+  it('avisa de las columnas de la config que ya no están en la hoja', () => {
+    const p = plan([], tabla(), { ...CONF, columnas: { ...CONF.columnas, Presupuesto: 'deal_value' } })
+    expect(p.avisos.join(' ')).toMatch(/«Presupuesto»/)
+  })
+})
