@@ -32,7 +32,7 @@ Va en **un solo sentido**, de la hoja a HELM. HELM nunca escribe en la hoja.
 - **La hoja manda en lo que trae.** Cuando una fila cambia, sus campos pisan lo que hubiera en HELM.
   - Si en HELM se editó a mano un campo que también está en la hoja, ese cambio dura hasta que se toque esa fila en la hoja.
   - Lo que la hoja no trae, como las subetapas, el responsable o las actividades, no se toca nunca.
-- **Hay cuatro excepciones:**
+- **Hay cinco excepciones:**
   - **Ganado.** Si el contacto está en «Ganado» en HELM y no lo puso la hoja, la hoja no lo baja. Ese «Ganado» viene de una compra por Stripe o de un cambio a mano, y la hoja suele ir por detrás del pago.
     - Sale un aviso con las filas.
     - Si fue la propia hoja la que dijo «ganado» y ahora dice otra cosa, sí manda: se entiende que lo ha corregido.
@@ -41,6 +41,9 @@ Va en **un solo sentido**, de la hoja a HELM. HELM nunca escribe en la hoja.
   - **Origen.** El `source` es por dónde entró la primera vez. Si HELM ya tiene uno propio (Stripe, la landing…), la hoja no lo cambia. Solo lo rellena si está vacío o es el de la hoja.
   - **Etiquetas.** Las de la hoja se suman a las que ya tenía el contacto.
   - **Nombre recortado.** Si el nombre de la hoja es solo una parte del que tiene HELM (por ejemplo, la hoja dice «Ana» y Stripe trajo «Ana Ruiz López»), se queda el de HELM y sale un aviso con las filas. Si la hoja trae otro nombre, uno más largo o solo cambia mayúsculas o acentos, manda la hoja.
+  - **Mismo teléfono, escrito de otra forma.** Si el número de la hoja es el que ya tiene HELM (los mismos 9 últimos dígitos) y no trae más cifras, no se cambia. Así «612345678» en la hoja no le quita el +34 a «+34 612 345 678» de la landing. Si la hoja trae el país y HELM no, manda la hoja.
+- **Teléfonos con país.** Con `crm_hoja.prefijo` (Hugo: `"+34"`), un número de 9 cifras sin país, o con el país pegado sin «+», entra como «+34 612 345 678». Es como lo guarda la landing y lo que necesita el botón de WhatsApp de la ficha, que abre `wa.me` con las cifras tal cual. Los que ya traen «+» o «00», o tienen otra longitud, entran como están.
+  - Hay que ponerlo antes de la primera carga. Si se pone después, solo se aplica a las filas que cambien.
 - **Fecha de entrada.** Si una columna va a `created_at` y la fecha es de otro día, el contacto entra con esa fecha. Si es de hoy o no hay fecha, entra con la hora real, como cualquier lead nuevo.
   - Por eso el aviso de leads por WhatsApp de la agencia (`~/helm-ops/whatsapp-avisos`) solo salta con los de hoy y no con el histórico.
   - Si varias columnas van a `created_at`, vale la primera que tenga una fecha.
@@ -92,6 +95,7 @@ Vive en `clients.config.crm_hoja` del perfil. La de Hugo:
   "cabecera": 1,
   "cuentaGoogle": "silvestre",
   "origen": "WhatsApp",
+  "prefijo": "+34",
   "columnas": {
     "Nombre": "name", "Teléfono": ["phone", "whatsapp"], "Estado": "status", "Fuente": "source",
     "📝 Notas de Hugo": "notes", "Primer contacto": "created_at", "Último mensaje": "created_at"
@@ -125,6 +129,7 @@ Vive en `clients.config.crm_hoja` del perfil. La de Hugo:
 - `origen`: el `source` de los contactos que se crean, si la hoja no trae origen.
 - `cuentaGoogle` (opcional): slug del perfil cuyo Google se usa para leer. Si no se pone, el del propio perfil. Si es otro, tiene que estar permitido en `HELM_CRM_HOJA_PRESTADAS` (ver arriba).
 - `protegerGanados` (opcional, `true` si no se pone): que la hoja no baje de «Ganado» a quien no puso ella ahí.
+- `prefijo` (opcional): el país de los teléfonos de 9 cifras sin país, como `"+34"`. Sin él, los teléfonos entran como están escritos.
 
 Para cambiar la config basta un `update` de `clients.config` que fusione la
 clave `crm_hoja`. La siguiente pasada nota el cambio y repasa la hoja entera.

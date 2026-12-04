@@ -11,6 +11,7 @@
 //   · fila que desaparece            → el contacto se queda en HELM; solo se marca `fuera`
 //   · «Ganado» que no puso la hoja   → la hoja no lo baja (una compra por Stripe es un hecho)
 //   · nombre que la hoja acorta      → se queda el de HELM («Ana» no pisa «Ana Ruiz López»)
+//   · mismo teléfono, otra forma     → no se cambia; con `prefijo`, la hoja entra como «+34 612 345 678»
 //   · fila sin fecha en la 1.ª carga → entra con la fecha de creación de la hoja, no como lead de hoy
 //
 // Idempotente: cada contacto guarda en `custom_fields.hoja` la clave de su fila
@@ -64,6 +65,21 @@ export function emailDe(v) {
 export function telDe(v) {
   const d = String(v ?? '').replace(/\D/g, '')
   return d.length >= 9 ? d.slice(-9) : null
+}
+
+/**
+ * El teléfono de la hoja como lo guarda HELM. Con `prefijo` (crm_hoja.prefijo,
+ * p. ej. "+34"), un número de 9 cifras sin país, o con el país pegado sin «+»,
+ * queda «+34 612 345 678»: así lo guarda la landing y así funciona el botón de
+ * WhatsApp del CRM (wa.me necesita el país delante). Lo demás, tal cual.
+ */
+export function telefonoDe(v, prefijo) {
+  const t = limpio(v)
+  const pais = String(prefijo ?? '').replace(/\D/g, '')
+  if (!pais || /^(\+|00)/.test(t)) return t
+  const d = t.replace(/\D/g, '')
+  const nueve = d.length === 9 ? d : d.length === 9 + pais.length && d.startsWith(pais) ? d.slice(pais.length) : null
+  return nueve ? `+${pais} ${nueve.slice(0, 3)} ${nueve.slice(3, 6)} ${nueve.slice(6)}` : t
 }
 
 /** «1.200,50 €» → 1200.5 · «1200.50» → 1200.5 · «1.200» → 1200. null si no es un número. */
@@ -241,7 +257,7 @@ export function etapaDe(texto, etapasConfig, stages) {
  * `campos` trae solo lo que tiene valor: una celda vacía no borra nada.
  * Si varias columnas van a `notes`, cada una entra como «Título: valor».
  */
-export function camposDe(valores, pares, { etapas, stages }) {
+export function camposDe(valores, pares, { etapas, stages, prefijo }) {
   const campos = {}, extra = {}
   // Una columna que solo da la fecha de entrada se sigue viendo en los datos
   // de la hoja: la fecha se usa una vez, al crear, y el dato sigue siendo útil.
@@ -280,6 +296,12 @@ export function camposDe(valores, pares, { etapas, stages }) {
       case 'notes':
         campos.notes = [campos.notes, aNotas.length > 1 ? `${titulo}: ${v}` : v].filter(Boolean).join('\n')
         break
+      case 'phone':
+      case 'whatsapp': {
+        const tel = telefonoDe(v, prefijo)
+        campos[campo] = campos[campo] ? `${campos[campo]} · ${tel}` : tel
+        break
+      }
       case 'instagram':
         campos.instagram = v.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '').replace(/^@+/, '').replace(/[/?#].*$/, '')
         break
@@ -340,7 +362,7 @@ export function planificar({ tabla: cruda, contactos, conf, stages, clientId, si
   const sinClave = [], repetidas = []
   const etapasRaras = new Map()
   for (const r of tabla.registros) {
-    const { campos, extra, etapaSinEquivalente } = camposDe(r.valores, pares, { etapas: conf.etapas, stages })
+    const { campos, extra, etapaSinEquivalente } = camposDe(r.valores, pares, { etapas: conf.etapas, stages, prefijo: conf.prefijo })
     if (etapaSinEquivalente) etapasRaras.set(etapaSinEquivalente, (etapasRaras.get(etapaSinEquivalente) || 0) + 1)
     const clave = claveDe(campos)
     if (!clave) { sinClave.push(r.fila); continue }
@@ -429,6 +451,9 @@ export function planificar({ tabla: cruda, contactos, conf, stages, clientId, si
       // «Ana Ruiz López», que trajo Stripe o la landing) no lo pisa: se perdería
       // el apellido. Si la hoja trae otro nombre o uno más largo, sí manda.
       if (campo === 'name' && recortaNombre(c.name, v)) { nombresConservados.push(f.fila); continue }
+      // El mismo número escrito de otra forma no se cambia («+34 612 345 678» en
+      // HELM y «612345678» en la hoja), salvo que la hoja traiga más (el país).
+      if ((campo === 'phone' || campo === 'whatsapp') && mismoNumero(c[campo], v)) continue
       if (campo === 'tags') {
         const union = [...new Set([...(Array.isArray(c.tags) ? c.tags : []), ...v])]
         if (!iguales(union, c.tags)) cambios.tags = union
@@ -499,6 +524,12 @@ export function planificar({ tabla: cruda, contactos, conf, stages, clientId, si
       sinFecha: crear.filter(c => c.sinFecha).length,
     },
   }
+}
+
+/** ¿Es el número que ya tiene HELM, sin nada que añadirle? (mismos 9 últimos, no más cifras). */
+function mismoNumero(enHelm, enHoja) {
+  const t = telDe(enHelm)
+  return Boolean(t && t === telDe(enHoja) && String(enHoja).replace(/\D/g, '').length <= String(enHelm).replace(/\D/g, '').length)
 }
 
 /** ¿El nombre de la hoja es solo un trozo del que ya tiene HELM? («Ana» dentro de «Ana Ruiz»). */

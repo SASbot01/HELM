@@ -4,7 +4,7 @@
 // contacto que ya existía en vez de duplicarlo.
 import { describe, it, expect } from 'vitest'
 import {
-  leerCSV, tablaDe, planificar, importeDe, fechaDe, telDe, emailDe, etapaDe, hoyMadrid,
+  leerCSV, tablaDe, planificar, importeDe, fechaDe, telDe, telefonoDe, emailDe, etapaDe, hoyMadrid,
 } from '../api/_lib/crm-hoja.js'
 
 const STAGES = [
@@ -297,5 +297,39 @@ describe('crm-hoja · primera carga y ventas', () => {
     expect(p.resumen.nombresConservados).toBe(1)
     expect(p.avisos.join(' ')).toMatch(/nombre más completo.*Filas: 2\./)
     expect(p.avisos.join(' ')).not.toMatch(/Ruiz/)
+  })
+
+  it('con prefijo, el teléfono de la hoja entra con el país delante; sin él, tal cual', () => {
+    expect(telefonoDe('612345678', '+34')).toBe('+34 612 345 678')
+    expect(telefonoDe(' 612 34 56 78 ', '34')).toBe('+34 612 345 678')
+    expect(telefonoDe('34612345678', '+34')).toBe('+34 612 345 678') // el país pegado, sin «+»
+    expect(telefonoDe('+44 7700 900123', '+34')).toBe('+44 7700 900123') // ya trae su país
+    expect(telefonoDe('0044 7700 900123', '+34')).toBe('0044 7700 900123')
+    expect(telefonoDe('447700900123', '+34')).toBe('447700900123') // no es de 9 cifras: no se adivina
+    expect(telefonoDe('612345678')).toBe('612345678') // sin prefijo en la config
+  })
+
+  it('el mismo teléfono escrito de otra forma no pisa el de HELM, salvo que la hoja traiga el país', () => {
+    const tel = { conf: { columnas: { 'Teléfono': ['phone', 'whatsapp'] } } }
+    const c = (id, phone, whatsapp) => ({ id, phone, whatsapp, status: 'lead', custom_fields: {} })
+    const existentes = [c('landing', '+34 612 345 678', '+34 612 345 678'), c('corto', '699 111 222', null)]
+    const csv = 'Teléfono\n612345678\n699111222\n677000111'
+    // Sin prefijo: el de la landing se queda como está; al otro se le rellena el WhatsApp.
+    const p = pl(existentes, csv, tel)
+    const patch = (id) => p.actualizar.find(a => a.id === id).patch
+    expect(patch('landing').phone).toBeUndefined()
+    expect(patch('landing').whatsapp).toBeUndefined()
+    expect(patch('corto').phone).toBeUndefined()
+    expect(patch('corto').whatsapp).toBe('699111222')
+    expect(p.crear[0].datos.phone).toBe('677000111')
+    // Con prefijo: los nuevos y el que no tenía país entran con «+34 …»; el de la landing, igual.
+    const q = pl(existentes, csv, { conf: { ...tel.conf, prefijo: '+34' } })
+    const patchQ = (id) => q.actualizar.find(a => a.id === id).patch
+    expect(patchQ('landing').phone).toBeUndefined()
+    expect(patchQ('corto')).toMatchObject({ phone: '+34 699 111 222', whatsapp: '+34 699 111 222' })
+    expect(q.crear[0].datos).toMatchObject({ phone: '+34 677 000 111', whatsapp: '+34 677 000 111' })
+    // La clave no cambia con el formato: la siguiente pasada no duplica ni reescribe.
+    const tras = aplicar(existentes, q)
+    expect(pl(tras, csv, { conf: { ...tel.conf, prefijo: '+34' } }).resumen).toMatchObject({ nuevos: 0, actualizados: 0, iguales: 3 })
   })
 })
