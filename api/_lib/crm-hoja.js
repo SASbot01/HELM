@@ -9,10 +9,13 @@
 //   · fila igual que la última vez   → no se toca (misma huella)
 //   · celda vacía                    → no borra lo que HELM ya tenga
 //   · fila que desaparece            → el contacto se queda en HELM; solo se marca `fuera`
+//   · «Ganado» que no puso la hoja   → la hoja no lo baja (una compra por Stripe es un hecho)
+//   · fila sin fecha en la 1.ª carga → entra con la fecha de creación de la hoja, no como lead de hoy
 //
 // Idempotente: cada contacto guarda en `custom_fields.hoja` la clave de su fila
 // y la huella de lo que trajo la última vez. Una pasada sin cambios no escribe
-// nada, y repetirla tampoco.
+// nada, y repetirla tampoco. Las columnas que no van a un campo del CRM se
+// guardan, con su título, en `custom_fields.datos_de_la_hoja` (pestaña «Info»).
 //
 // Este módulo es puro: ni red ni base. Recibe la tabla y los contactos y
 // devuelve el plan. Lo aplica scripts/crm-hoja-sync.mjs. Cómo se configura,
@@ -33,6 +36,11 @@ export const CAMPOS = new Set([
 ])
 
 export const ORIGEN_POR_DEFECTO = 'Hoja de Google'
+
+// Las columnas de la hoja que no van a un campo del CRM se guardan aquí, en
+// custom_fields: la pestaña «Info» de la ficha las enseña con su título como
+// un bloque «Datos de la hoja» (src/helm/crm/infoContacto.js).
+export const DATOS = 'datos_de_la_hoja'
 
 // ── Limpieza ────────────────────────────────────────────────────────────────
 
@@ -171,16 +179,49 @@ export function tablaDe(filas, { cabecera = 1 } = {}) {
 export const huellaDe = (valores, titulos) =>
   createHash('sha1').update(JSON.stringify(titulos.map(t => valores[t] ?? ''))).digest('hex').slice(0, 16)
 
-/** Título de la config → título real de la hoja (sin mirar acentos ni mayúsculas). */
+/**
+ * Título de la config → título real de la hoja (sin mirar acentos ni
+ * mayúsculas). Una columna puede ir a varios campos: «Teléfono» → ["phone",
+ * "whatsapp"]. El orden de la config cuenta: si dos columnas van a
+ * `created_at`, vale la primera que tenga fecha.
+ */
 function emparejarTitulos(columnas, titulos) {
   const porNorma = new Map(titulos.map(t => [norm(t), t]))
   const pares = [], faltan = []
-  for (const [titulo, campo] of Object.entries(columnas || {})) {
-    if (!CAMPOS.has(campo)) throw new Error(`La columna «${titulo}» apunta a «${campo}», que no es un campo del CRM que se pueda rellenar desde una hoja.`)
+  for (const [titulo, destino] of Object.entries(columnas || {})) {
     const real = porNorma.get(norm(titulo))
-    if (real) pares.push([real, campo]); else faltan.push(titulo)
+    for (const campo of [].concat(destino)) {
+      if (!CAMPOS.has(campo)) throw new Error(`La columna «${titulo}» apunta a «${campo}», que no es un campo del CRM que se pueda rellenar desde una hoja.`)
+      if (real) pares.push([real, campo])
+    }
+    if (!real) faltan.push(titulo)
   }
   return { pares, faltan }
+}
+
+/**
+ * La tabla tal como la ve el CRM: sin las columnas de `ignorar` (ni cuentan
+ * para la huella: «Días sin contacto» cambia cada día sin que cambie nada), con
+ * los valores de `vacios` («Desconocida», «—») como celdas vacías y sin las
+ * filas de `excluir` ({ "Estado": ["Colaborador"] }).
+ */
+export function depurarTabla(tabla, { ignorar = [], vacios = [], excluir = {} } = {}) {
+  const fuera = new Set(ignorar.map(norm))
+  const nada = new Set(vacios.map(norm))
+  const titulos = tabla.titulos.filter(t => !fuera.has(norm(t)))
+  const porNorma = new Map(titulos.map(t => [norm(t), t]))
+  const filtros = Object.entries(excluir || {})
+    .map(([t, vs]) => [porNorma.get(norm(t)), new Set([].concat(vs).map(norm))])
+    .filter(([t]) => t)
+  const registros = []
+  let excluidas = 0
+  for (const r of tabla.registros) {
+    if (filtros.some(([t, vs]) => vs.has(norm(r.valores[t])))) { excluidas++; continue }
+    const valores = {}
+    for (const t of titulos) valores[t] = nada.has(norm(r.valores[t])) ? '' : (r.valores[t] ?? '')
+    registros.push({ fila: r.fila, valores })
+  }
+  return { titulos, registros, excluidas }
 }
 
 /** Texto de la etapa en la hoja → clave de etapa del pipeline, o null. */
@@ -201,7 +242,9 @@ export function etapaDe(texto, etapasConfig, stages) {
  */
 export function camposDe(valores, pares, { etapas, stages }) {
   const campos = {}, extra = {}
-  const mapeados = new Set(pares.map(([t]) => t))
+  // Una columna que solo da la fecha de entrada se sigue viendo en los datos
+  // de la hoja: la fecha se usa una vez, al crear, y el dato sigue siendo útil.
+  const mapeados = new Set(pares.filter(([, c]) => c !== 'created_at').map(([t]) => t))
   for (const [t, v] of Object.entries(valores)) if (!mapeados.has(t) && v) extra[t] = v
 
   const aNotas = pares.filter(([, c]) => c === 'notes')
@@ -230,7 +273,7 @@ export function camposDe(valores, pares, { etapas, stages }) {
         break
       case 'created_at': {
         const f = fechaDe(v)
-        if (f) campos.created_at = f; else extra[titulo] = v
+        if (f && !campos.created_at) campos.created_at = f
         break
       }
       case 'notes':
@@ -264,13 +307,24 @@ const iguales = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null
  * @param {object} p.conf                     clients.config.crm_hoja
  * @param {{key,label}[]} p.stages            etapas del pipeline por defecto
  * @param {string} p.clientId
+ * @param {string|null} [p.sinFecha]          solo en la primera carga: fecha (ISO) para las
+ *                                            filas nuevas sin ninguna fecha (la de creación de
+ *                                            la hoja). Ya estaban antes de que HELM la leyera:
+ *                                            no son leads de hoy ni deben avisar como tales.
  * @param {Date} [p.ahora]
  * @returns {{ crear, actualizar, marcarFuera, iguales, avisos, resumen }}
  */
-export function planificar({ tabla, contactos, conf, stages, clientId, ahora = new Date() }) {
+export function planificar({ tabla: cruda, contactos, conf, stages, clientId, sinFecha = null, ahora = new Date() }) {
   const hoja = String(conf.hoja)
   const vista = ahora.toISOString()
   const hoy = hoyMadrid(ahora)
+  const tabla = depurarTabla(cruda, conf)
+  // «Ganado» que no puso la hoja: la hoja no lo baja (ver más abajo).
+  const ganadas = new Set(stages.filter(s => s.key === 'won' || norm(s.label) === 'ganado').map(s => s.key))
+  const protegerGanados = conf.protegerGanados !== false
+  const protegidos = []
+  const fechaSinFecha = sinFecha && hoyMadrid(new Date(sinFecha)) !== hoy ? new Date(sinFecha).toISOString() : null
+  const origenPropio = (s) => { const v = String(s || '').trim(); return v && v !== (conf.origen || ORIGEN_POR_DEFECTO) && v !== ORIGEN_POR_DEFECTO }
   const { pares, faltan } = emparejarTitulos(conf.columnas, tabla.titulos)
   const avisos = []
   if (faltan.length) avisos.push(`Columnas de la config que ya no están en la hoja: ${faltan.map(t => `«${t}»`).join(', ')}.`)
@@ -329,11 +383,17 @@ export function planificar({ tabla, contactos, conf, stages, clientId, ahora = n
   const crear = [], actualizar = []
   let sinCambios = 0
   for (const [k, f] of porClave) {
-    const meta = { hoja, pestana: String(conf.pestana ?? ''), clave: k, fila: f.fila, huella: f.huella, vista, columnas: f.extra }
+    // `etapa`: la que dice la hoja (ya traducida). Sirve para saber si un
+    // «Ganado» lo puso ella o vino de fuera.
+    const meta = { hoja, pestana: String(conf.pestana ?? ''), clave: k, fila: f.fila, huella: f.huella, vista, ...(f.campos.status ? { etapa: f.campos.status } : {}) }
     const c = destino.get(k)
 
     if (!c) {
       const { created_at: alta, ...campos } = f.campos
+      // Sin ninguna fecha en la primera carga: ya estaba en la hoja antes de que
+      // HELM la leyera. Entra con la fecha de creación de la hoja y marcado
+      // `sinFecha`, para que no cuente ni avise como lead de hoy.
+      const conFechaDeLaHoja = !alta && Boolean(fechaSinFecha)
       const fila = {
         client_id: clientId,
         ...campos,
@@ -341,14 +401,15 @@ export function planificar({ tabla, contactos, conf, stages, clientId, ahora = n
         status: campos.status || primeraEtapa,
         source: campos.source || conf.origen || ORIGEN_POR_DEFECTO,
         tags: campos.tags || [],
-        custom_fields: { hoja: meta },
+        custom_fields: { hoja: conFechaDeLaHoja ? { ...meta, sinFecha: true } : meta, [DATOS]: f.extra },
         updated_at: vista,
       }
       // La fecha de la hoja solo si es de otro día: un lead de hoy entra con la
       // hora real, como cualquier lead nuevo (y avisa como cualquier lead nuevo).
       const historico = Boolean(alta && alta.dia !== hoy && alta.iso < vista)
       if (historico) fila.created_at = alta.iso
-      crear.push({ fila: f.fila, clave: k, historico, datos: fila })
+      else if (conFechaDeLaHoja) fila.created_at = fechaSinFecha
+      crear.push({ fila: f.fila, clave: k, historico: historico || conFechaDeLaHoja, sinFecha: conFechaDeLaHoja, datos: fila })
       continue
     }
 
@@ -359,6 +420,9 @@ export function planificar({ tabla, contactos, conf, stages, clientId, ahora = n
     const cambios = {}
     for (const [campo, v] of Object.entries(f.campos)) {
       if (campo === 'created_at') continue
+      // El origen es de dónde vino la primera vez: si HELM ya sabe uno propio
+      // (Stripe, la landing…), la hoja no lo cambia.
+      if (campo === 'source' && origenPropio(c.source)) continue
       if (campo === 'tags') {
         const union = [...new Set([...(Array.isArray(c.tags) ? c.tags : []), ...v])]
         if (!iguales(union, c.tags)) cambios.tags = union
@@ -366,8 +430,16 @@ export function planificar({ tabla, contactos, conf, stages, clientId, ahora = n
       }
       if (campo === 'deal_value' ? Number(c.deal_value) !== v : !iguales(c[campo], v)) cambios[campo] = v
     }
+    // Un «Ganado» que no puso la hoja (una compra por Stripe, o a mano en HELM)
+    // no lo baja la hoja: la hoja suele ir por detrás del pago. Si fue la propia
+    // hoja la que dijo «ganado» y ahora dice otra cosa, sí manda (lo corrigió).
+    const etapaQueDijoLaHoja = h && String(h.hoja) === hoja ? h.etapa : undefined
+    if (protegerGanados && cambios.status && ganadas.has(c.status) && !ganadas.has(cambios.status) && !ganadas.has(etapaQueDijoLaHoja)) {
+      delete cambios.status
+      protegidos.push(f.fila)
+    }
     const { fuera: _vuelveALaHoja, ...resto } = h || {}
-    const patch = { ...cambios, custom_fields: { ...(c.custom_fields || {}), hoja: { ...resto, ...meta } } }
+    const patch = { ...cambios, custom_fields: { ...(c.custom_fields || {}), hoja: { ...resto, ...meta }, [DATOS]: f.extra } }
     if (Object.keys(cambios).length) patch.updated_at = vista
     actualizar.push({
       id: c.id, fila: f.fila, clave: k,
@@ -387,6 +459,20 @@ export function planificar({ tabla, contactos, conf, stages, clientId, ahora = n
     marcarFuera.push({ id: c.id, patch: { custom_fields: { ...c.custom_fields, hoja: { ...c.custom_fields.hoja, fuera: vista } } } })
   }
 
+  // Solo para avisar, no se engancha nada: filas nuevas con el mismo nombre
+  // (de dos palabras o más) que un contacto que ya estaba sin correo ni
+  // teléfono que case, típico de un cliente que entró por Stripe con solo el
+  // correo. Engancharlos por nombre sería adivinar.
+  const porNombre = new Map()
+  for (const c of contactos) {
+    if (ocupados.has(c.id)) continue
+    const n = norm(c.name)
+    if (n.split(' ').length >= 2) porNombre.set(n, (porNombre.get(n) || 0) + 1)
+  }
+  const filasDuplicadas = crear.filter(c => porNombre.has(norm(c.datos.name))).map(c => c.fila)
+  if (filasDuplicadas.length) avisos.push(`${filasDuplicadas.length} fila(s) nueva(s) se llaman igual que un contacto que ya estaba sin su correo ni su teléfono (¿el mismo, entrado por Stripe?): entran aparte. Si es el mismo, pon en HELM el teléfono de la hoja a ese contacto (y borra el duplicado si ya entró): en la siguiente pasada se engancha. Filas: ${resumenFilas(filasDuplicadas)}.`)
+  if (protegidos.length) avisos.push(`${protegidos.length} contacto(s) en «Ganado» en HELM (Stripe o a mano) tienen otra etapa en la hoja: se quedan en Ganado (crm_hoja.protegerGanados). Filas: ${resumenFilas(protegidos)}.`)
+
   return {
     crear, actualizar, marcarFuera, iguales: sinCambios, avisos,
     resumen: {
@@ -399,6 +485,10 @@ export function planificar({ tabla, contactos, conf, stages, clientId, ahora = n
       fuera: marcarFuera.length,
       sinClave: sinClave.length,
       repetidas: repetidas.length,
+      excluidas: tabla.excluidas,
+      posiblesDuplicados: filasDuplicadas.length,
+      protegidos: protegidos.length,
+      sinFecha: crear.filter(c => c.sinFecha).length,
     },
   }
 }

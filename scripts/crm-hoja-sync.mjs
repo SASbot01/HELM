@@ -20,7 +20,8 @@
 //
 // Se lee con la cuenta de Google que el perfil tiene enlazada en HELM
 // (user_integrations, service='google', con drive.readonly). Esa cuenta tiene
-// que poder ver la hoja: basta con compartírsela como lectora.
+// que poder ver la hoja: basta con compartírsela como lectora. O con la de otro
+// perfil (crm_hoja.cuentaGoogle), si el servidor lo permite: ver idDeLaCuenta.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -88,6 +89,17 @@ async function bajarPestana(token, hoja, pestana) {
   return res.text()
 }
 
+/** Cuándo se creó la hoja en Drive (ISO). Para las filas sin fecha de la primera carga. */
+async function creadaEl(token, hoja) {
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(hoja)}?fields=createdTime&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000),
+  })
+  const j = res.ok ? await res.json().catch(() => ({})) : {}
+  if (!j.createdTime) throw new Error(`Google respondió ${res.status} al pedir la fecha de creación de la hoja: sin ella no se hace la primera carga.`)
+  return j.createdTime
+}
+
 // ── Lo que se enseña sin enseñar datos ──────────────────────────────────────
 
 function tipoDeColumna(vals) {
@@ -123,8 +135,10 @@ function describirPlan(plan, contactos) {
   const lineas = [
     `${r.filas} filas · ${r.conClave} con correo o teléfono · ${r.nuevos} contactos nuevos · ${r.actualizados} a actualizar (${r.enlazadosAhora} ya estaban en HELM y se enlazan ahora) · ${r.iguales} iguales · ${r.fuera} ya no están en la hoja`,
   ]
-  const conFecha = plan.crear.filter(c => c.historico).length
-  if (plan.crear.length) lineas.push(`  nuevos: ${conFecha} con su fecha de la hoja, ${plan.crear.length - conFecha} con la hora de ahora (cuentan como leads de hoy)`)
+  if (r.excluidas) lineas.push(`  ${r.excluidas} filas excluidas por la config (crm_hoja.excluir)`)
+  const conFecha = plan.crear.filter(c => c.historico && !c.sinFecha).length
+  const ahora = plan.crear.length - conFecha - r.sinFecha
+  if (plan.crear.length) lineas.push(`  nuevos: ${conFecha} con su fecha de la hoja, ${r.sinFecha} sin ninguna fecha (entran con la de creación de la hoja, marcados sinFecha), ${ahora} con la hora de ahora (cuentan y avisan como leads de hoy)`)
   const porEtapa = new Map(); for (const c of plan.crear) porEtapa.set(c.datos.status, (porEtapa.get(c.datos.status) || 0) + 1)
   if (porEtapa.size) lineas.push(`  etapa de los nuevos: ${[...porEtapa].map(([k, n]) => `${k}:${n}`).join(' ')}`)
   const campos = new Map(); for (const a of plan.actualizar) for (const c of a.campos) campos.set(c, (campos.get(c) || 0) + 1)
@@ -175,6 +189,26 @@ async function quitarEventosDeLaCarga(clientId, antes, ids) {
   return quitados
 }
 
+// ── La cuenta de Google con la que se lee ───────────────────────────────────
+// Por defecto, la del propio perfil. Se puede leer con la de OTRO perfil (la de
+// la agencia, que ya ve la hoja) solo si el servidor lo permite para ESA hoja
+// exacta, en HELM_CRM_HOJA_PRESTADAS («perfil:cuenta:hoja», separadas por
+// comas). clients.config lo cambia el administrador de cualquier agencia en sus
+// perfiles: si bastara con la config, cualquiera podría apuntar su perfil al
+// Google de otro y bajarse ficheros de su Drive.
+async function idDeLaCuenta(cliente, conf) {
+  const cuenta = String(conf.cuentaGoogle || '').trim()
+  if (!cuenta || cuenta === cliente.slug) return cliente.id
+  const permitidas = String(process.env.HELM_CRM_HOJA_PRESTADAS || '').split(',').map(s => s.trim()).filter(Boolean)
+  if (!permitidas.includes(`${cliente.slug}:${cuenta}:${conf.hoja}`)) {
+    throw new Error(`crm_hoja.cuentaGoogle es «${cuenta}», pero HELM_CRM_HOJA_PRESTADAS no lo permite para esta hoja: no se lee nada.`)
+  }
+  const { data, error } = await supabase.from('clients').select('id').eq('slug', cuenta).maybeSingle()
+  if (error) throw error
+  if (!data) throw new Error(`crm_hoja.cuentaGoogle es «${cuenta}» y ese perfil no existe.`)
+  return data.id
+}
+
 // ── Una pasada por perfil ───────────────────────────────────────────────────
 
 async function pasada(cliente) {
@@ -186,7 +220,7 @@ async function pasada(cliente) {
   // la hoja no se haya movido.
   const firmaConf = JSON.stringify(conf)
 
-  const { token } = await getAccessToken(supabase, cliente.id)
+  const { token } = await getAccessToken(supabase, await idDeLaCuenta(cliente, conf))
   const meta = await getDriveFile(token, conf.hoja)
   if (!FORZAR && estado.ok && estado.modificada === meta.modifiedTime && estado.conf === firmaConf) return null
 
@@ -202,12 +236,21 @@ async function pasada(cliente) {
   const stages = Array.isArray(pipes?.[0]?.stages) ? pipes[0].stages : []
   if (!stages.length) throw new Error('El perfil no tiene pipeline con etapas.')
 
-  const plan = planificar({ tabla, contactos, conf, stages, clientId: cliente.id })
-  if (PRUEBA) { console.log(`[${slug}] PRUEBA (no se escribe nada)\n${describirPlan(plan, contactos)}`); return plan.resumen }
+  // Primera carga: aún no hay ningún contacto de esta hoja, o la anterior se
+  // cortó a medias (`cargando` en el estado). En ella, lo que ya estaba en la
+  // hoja no es de hoy: las filas sin fecha entran con la de creación de la hoja
+  // y los eventos que genere la carga se quitan del reporte de hoy.
+  const deEstaHoja = (c) => String(c.custom_fields?.hoja?.hoja || '') === String(conf.hoja)
+  const primeraCarga = estado.cargando === true || !contactos.some(deEstaHoja)
+  const sinFecha = primeraCarga ? await creadaEl(token, conf.hoja) : null
 
-  const primeraCarga = !contactos.some(c => String(c.custom_fields?.hoja?.hoja || '') === String(conf.hoja))
+  const plan = planificar({ tabla, contactos, conf, stages, clientId: cliente.id, sinFecha })
+  if (PRUEBA) { console.log(`[${slug}] PRUEBA${primeraCarga ? ' de la PRIMERA CARGA' : ''} (no se escribe nada)\n${describirPlan(plan, contactos)}`); return plan.resumen }
+
   const antes = primeraCarga ? await reportesDeHoy(cliente.id) : []
-  const tocados = new Set()
+  if (primeraCarga) guardarEstado(slug, { ...estado, cargando: true })
+  // Si una primera carga anterior se cortó, lo que ya metió también es «de la carga».
+  const tocados = new Set(primeraCarga ? contactos.filter(deEstaHoja).map(c => String(c.id)) : [])
 
   for (let i = 0; i < plan.crear.length; i += LOTE) {
     const { data, error } = await supabase.from('crm_contacts').insert(plan.crear.slice(i, i + LOTE).map(c => c.datos)).select('id')

@@ -81,7 +81,9 @@ describe('crm-hoja · plan', () => {
     const ana = p.crear.find(c => c.clave === 'email:ana@x.com').datos
     expect(ana).toMatchObject({ client_id: 'cli', name: 'Ana Ruiz', email: 'ana@x.com', phone: '612 345 678', status: 'contacted', source: 'Hoja de Google', notes: 'Objetivo: Perder 5 kg' })
     expect(ana.created_at).toBe('2026-11-15T11:00:00.000Z') // de otro día: entra con su fecha
-    expect(ana.custom_fields.hoja).toMatchObject({ hoja: 'HOJA1', fila: 2, columnas: { Comercial: 'Pepe' } })
+    expect(ana.custom_fields.hoja).toMatchObject({ hoja: 'HOJA1', fila: 2, clave: 'email:ana@x.com' })
+    // Lo que no va a un campo se ve en «Info» con su título (la fecha también: solo se usa al crear).
+    expect(ana.custom_fields.datos_de_la_hoja).toEqual({ Fecha: '15/11/2026', Comercial: 'Pepe' })
     const luis = p.crear.find(c => c.clave === 'tel:699111222')
     expect(luis.datos.status).toBe('won')
     expect(luis.datos.notes).toBe('Objetivo: Ganar músculo, sin prisa\nLesiones: Rodilla')
@@ -182,8 +184,103 @@ describe('crm-hoja · plan', () => {
     expect(() => plan([], tabla(), { ...CONF, columnas: { ...CONF.columnas, Comercial: 'client_id' } })).toThrow(/no es un campo/)
   })
 
+  it('ignora columnas, trata «Desconocida» como vacío y deja fuera las filas excluidas', () => {
+    const csv = [
+      'Nombre,Teléfono,Estado,Fuente,Días sin contacto,Primer contacto,Último mensaje',
+      'Ana,612345678,Posible,Instagram,3,10/11/2026,01/12/2026',
+      'Pepe,699111222,Colaborador,Desconocida,9,,',
+      'Eva,655000111,Posible,Desconocida,1,,20/11/2026',
+    ].join('\n')
+    const conf = {
+      hoja: 'H', origen: 'WhatsApp',
+      columnas: { Nombre: 'name', 'Teléfono': ['phone', 'whatsapp'], Estado: 'status', Fuente: 'source', 'Primer contacto': 'created_at', 'Último mensaje': 'created_at' },
+      etapas: { Posible: 'interesado' },
+      ignorar: ['Días sin contacto'], vacios: ['Desconocida'], excluir: { estado: ['colaborador'] },
+    }
+    const p = plan([], tabla(csv), conf)
+    expect(p.resumen).toMatchObject({ filas: 2, nuevos: 2, excluidas: 1 })
+    const [ana, eva] = p.crear.map(c => c.datos)
+    expect(ana).toMatchObject({ phone: '612345678', whatsapp: '612345678', source: 'Instagram', status: 'interesado', created_at: fechaDe('10/11/2026').iso })
+    expect(eva).toMatchObject({ source: 'WhatsApp', created_at: fechaDe('20/11/2026').iso }) // sin primer contacto: la otra fecha
+    expect(ana.custom_fields.datos_de_la_hoja).toEqual({ 'Primer contacto': '10/11/2026', 'Último mensaje': '01/12/2026' })
+    // «Días sin contacto» cambia cada día: ni se guarda ni cuenta para la huella.
+    const tras = aplicar([], p)
+    expect(plan(tras, tabla(csv.replace(',3,', ',4,')), conf).iguales).toBe(2)
+  })
+
+  it('el origen que HELM ya conoce (Stripe, la landing) no lo pisa la hoja', () => {
+    const conf = { hoja: 'H', columnas: { 'Teléfono': 'phone', Fuente: 'source' } }
+    const existentes = [
+      { id: 's', phone: '+34 612 345 678', source: 'stripe', custom_fields: {} },
+      { id: 'v', phone: '699111222', source: '', custom_fields: {} },
+    ]
+    const p = plan(existentes, tabla('Teléfono,Fuente\n612345678,Instagram\n699111222,TikTok'), conf)
+    expect(p.actualizar.find(a => a.id === 's').patch.source).toBeUndefined()
+    expect(p.actualizar.find(a => a.id === 'v').patch.source).toBe('TikTok')
+  })
+
+  it('cuenta (sin enganchar) las filas nuevas con el nombre de alguien que ya estaba sin teléfono', () => {
+    const conf = { hoja: 'H', columnas: { Nombre: 'name', 'Teléfono': 'phone' } }
+    const existentes = [{ id: 'st', name: 'Ana Ruiz', email: 'ana@x.com', source: 'stripe', custom_fields: {} }]
+    const p = plan(existentes, tabla('Nombre,Teléfono\nAna  Ruiz,612345678\nAna,699111222'), conf)
+    expect(p.resumen).toMatchObject({ nuevos: 2, posiblesDuplicados: 1 })
+    expect(p.avisos.join(' ')).toMatch(/Filas: 2\./) // el número de fila, nunca el nombre
+    expect(p.avisos.join(' ')).not.toMatch(/Ruiz/)
+  })
+
   it('avisa de las columnas de la config que ya no están en la hoja', () => {
     const p = plan([], tabla(), { ...CONF, columnas: { ...CONF.columnas, Presupuesto: 'deal_value' } })
     expect(p.avisos.join(' ')).toMatch(/«Presupuesto»/)
+  })
+})
+
+describe('crm-hoja · primera carga y ventas', () => {
+  const conf = { hoja: 'H', columnas: { 'Teléfono': 'phone', Estado: 'status', Fecha: 'created_at' }, etapas: { Posible: 'interesado', Cliente: 'won' } }
+  const pl = (contactos, csv, extra = {}) =>
+    planificar({ tabla: tabla(csv), contactos, conf: { ...conf, ...extra.conf }, stages: STAGES, clientId: 'cli', ahora: AHORA, sinFecha: extra.sinFecha ?? null })
+
+  it('en la primera carga, una fila sin ninguna fecha entra con la de creación de la hoja, marcada', () => {
+    const csv = 'Teléfono,Estado,Fecha\n612345678,Posible,\n699111222,Posible,15/11/2026'
+    const p = pl([], csv, { sinFecha: '2026-11-08T16:34:24.161Z' })
+    const [sinF, conF] = p.crear
+    expect(sinF).toMatchObject({ historico: true, sinFecha: true })
+    expect(sinF.datos.created_at).toBe('2026-11-08T16:34:24.161Z')
+    expect(sinF.datos.custom_fields.hoja.sinFecha).toBe(true)
+    expect(conF.datos.created_at).toBe(fechaDe('15/11/2026').iso) // la suya manda
+    expect(conF.datos.custom_fields.hoja.sinFecha).toBeUndefined()
+    expect(p.resumen.sinFecha).toBe(1)
+    // Fuera de la primera carga (sin sinFecha), una fila sin fecha es un lead de hoy.
+    expect(pl([], csv).crear[0].datos.created_at).toBeUndefined()
+    // Y si la hoja se creó hoy, tampoco: sería hacerla pasar por un lead de hoy a otra hora.
+    expect(pl([], csv, { sinFecha: '2026-12-03T08:00:00Z' }).crear[0].datos.created_at).toBeUndefined()
+  })
+
+  it('un «Ganado» que no puso la hoja (Stripe) no lo baja la hoja; el resto de campos sí entra', () => {
+    const stripe = { id: 'st', phone: '612345678', status: 'won', source: 'stripe', deal_value: 0.99, custom_fields: {} }
+    const p = pl([stripe], 'Teléfono,Estado,Fecha\n+34 612 345 678,Posible,15/11/2026')
+    const a = p.actualizar[0]
+    expect(a.patch.status).toBeUndefined()
+    expect(a.etapa).toBe(null)
+    expect(a.patch.custom_fields.hoja.etapa).toBe('interesado') // lo que dijo la hoja, para la próxima vez
+    expect(a.patch.phone).toBe('+34 612 345 678') // como está escrito en la hoja
+    expect(p.resumen.protegidos).toBe(1)
+    expect(p.avisos.join(' ')).toMatch(/se quedan en Ganado.*Filas: 2\./)
+    // Con protegerGanados: false, manda la hoja.
+    expect(pl([stripe], 'Teléfono,Estado\n612345678,Posible', { conf: { protegerGanados: false } }).actualizar[0].patch.status).toBe('interesado')
+  })
+
+  it('si fue la propia hoja la que dijo «ganado», puede corregirlo', () => {
+    const p1 = pl([], 'Teléfono,Estado\n612345678,Cliente')
+    expect(p1.crear[0].datos.status).toBe('won')
+    expect(p1.crear[0].datos.custom_fields.hoja.etapa).toBe('won')
+    const tras = aplicar([], p1)
+    const p2 = pl(tras, 'Teléfono,Estado\n612345678,Posible')
+    expect(p2.actualizar[0].patch.status).toBe('interesado')
+    expect(p2.resumen.protegidos).toBe(0)
+    // Y un contacto que la hoja ya vio en otra etapa y luego pagó por Stripe sigue protegido.
+    const pagado = aplicar(tras, { crear: [], actualizar: [{ id: tras[0].id, patch: { status: 'won' } }], marcarFuera: [] })
+    const conMeta = pagado.map(c => ({ ...c, custom_fields: { ...c.custom_fields, hoja: { ...c.custom_fields.hoja, etapa: 'interesado' } } }))
+    const p3 = pl(conMeta, 'Teléfono,Estado\n612345678,Posible\n')
+    expect(p3.actualizar[0]?.patch.status).toBeUndefined()
   })
 })

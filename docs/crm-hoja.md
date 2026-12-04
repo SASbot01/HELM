@@ -25,14 +25,27 @@ Va en **un solo sentido**, de la hoja a HELM. HELM nunca escribe en la hoja.
   - Si se corrige el correo de una fila que tiene teléfono, sigue siendo el mismo contacto.
   - Las filas sin correo ni teléfono válidos no se pasan. Sale un aviso en el log con su número de fila.
 - **Si dos filas tienen el mismo correo o teléfono,** manda la de más abajo y la otra sale en los avisos.
+- **Mismo nombre, sin correo ni teléfono que case.** Por nombre no se engancha nada: sería adivinar.
+  - Pasa con los clientes que entraron por Stripe solo con el correo, cuando la hoja solo tiene su teléfono.
+  - Sale un aviso con los números de fila.
+  - Para engancharlos a mano, se pone en HELM el teléfono de la hoja a ese contacto y, si el duplicado ya entró, se borra. En la siguiente pasada la fila se engancha sola por el teléfono.
 - **La hoja manda en lo que trae.** Cuando una fila cambia, sus campos pisan lo que hubiera en HELM.
   - Si en HELM se editó a mano un campo que también está en la hoja, ese cambio dura hasta que se toque esa fila en la hoja.
   - Lo que la hoja no trae, como las subetapas, el responsable o las actividades, no se toca nunca.
-- **Etiquetas.** Las de la hoja se suman a las que ya tenía el contacto.
+- **Hay tres excepciones:**
+  - **Ganado.** Si el contacto está en «Ganado» en HELM y no lo puso la hoja, la hoja no lo baja. Ese «Ganado» viene de una compra por Stripe o de un cambio a mano, y la hoja suele ir por detrás del pago.
+    - Sale un aviso con las filas.
+    - Si fue la propia hoja la que dijo «ganado» y ahora dice otra cosa, sí manda: se entiende que lo ha corregido.
+    - Para saberlo, cada contacto guarda en `custom_fields.hoja.etapa` la última etapa que dijo la hoja.
+    - Se apaga con `crm_hoja.protegerGanados = false`, y entonces manda siempre la hoja.
+  - **Origen.** El `source` es por dónde entró la primera vez. Si HELM ya tiene uno propio (Stripe, la landing…), la hoja no lo cambia. Solo lo rellena si está vacío o es el de la hoja.
+  - **Etiquetas.** Las de la hoja se suman a las que ya tenía el contacto.
 - **Fecha de entrada.** Si una columna va a `created_at` y la fecha es de otro día, el contacto entra con esa fecha. Si es de hoy o no hay fecha, entra con la hora real, como cualquier lead nuevo.
   - Por eso el aviso de leads por WhatsApp de la agencia (`~/helm-ops/whatsapp-avisos`) solo salta con los de hoy y no con el histórico.
+  - Si varias columnas van a `created_at`, vale la primera que tenga una fecha.
+  - **En la primera carga,** una fila sin ninguna fecha ya estaba en la hoja antes de que HELM la leyera, así que no es un lead de hoy. Entra con la fecha de creación de la hoja en Drive y marcada `custom_fields.hoja.sinFecha`, y no avisa.
 - **Notas.** Si varias columnas van a `notes`, cada una entra en una línea como «Título: valor».
-- **Columnas sin campo.** Las que no tienen campo asignado se guardan en `custom_fields.hoja.columnas`.
+- **Columnas sin campo.** Las que no tienen campo asignado se guardan con su título en `custom_fields.datos_de_la_hoja`. La pestaña «Info» de la ficha las enseña como el bloque «Datos de la hoja».
 - **Reporte del día.** El disparador `helm_report_crm_event` (migración 130) apunta en el reporte de hoy a quien entra o se mueve a contactado, interesado o venta.
   - En la primera carga, el guion quita del reporte de hoy los eventos que haya generado la propia carga, porque esos leads ya estaban así.
   - Después, un cambio de etapa en la hoja sí cuenta como movimiento del día.
@@ -40,11 +53,14 @@ Va en **un solo sentido**, de la hoja a HELM. HELM nunca escribe en la hoja.
 Cada contacto que viene de la hoja lleva en `crm_contacts.custom_fields.hoja`:
 
 ```
-{ hoja, pestana, clave, fila, huella, vista, columnas, fuera? }
+{ hoja, pestana, clave, fila, huella, vista, etapa?, sinFecha?, fuera? }
 ```
 
-La `huella` cambia en cuanto cambia cualquier celda de su fila. Con ella, una
-pasada sin cambios no escribe nada.
+La `huella` cambia en cuanto cambia cualquier celda de su fila, salvo las
+columnas de `ignorar`. Con ella, una pasada sin cambios no escribe nada.
+
+En la pestaña «Info» de la ficha este bloque sale también, como «Hoja», con
+estos datos técnicos.
 
 ## Cómo se lee la hoja
 
@@ -53,38 +69,61 @@ su agenda, en `user_integrations` con `service='google'`, que ya tiene permiso
 `drive.readonly`. No hay claves nuevas ni código dentro de la hoja.
 
 - **Lo único que hace falta:** que esa cuenta pueda ver la hoja. Se comparte con ella como **Lector**.
+- **Con la cuenta de otro perfil:** también se puede leer con el Google de otro perfil, por ejemplo el de la agencia, si esa cuenta ya ve la hoja. Así se hizo con Hugo: la hoja la ve la cuenta del perfil `silvestre`.
+  - Hacen falta dos cosas: `crm_hoja.cuentaGoogle` con el slug de ese perfil y, en `.env.server`, la línea `HELM_CRM_HOJA_PRESTADAS=perfil:cuenta:hoja`. Si hay varias, van separadas por comas.
+  - El permiso va en el servidor y atado a esa hoja exacta. La config de un perfil la cambia el administrador de su agencia. Si bastara con ella, cualquier agencia podría apuntar su perfil al Google de otra y bajarse ficheros de su Drive.
+  - Pega: si esa cuenta se desenlaza de HELM o Google revoca el permiso, la copia se para (sale el error en el log).
 - **Qué pestaña se baja:** la del `gid`, por el enlace de exportación de `docs.google.com` con el mismo token. `files.export` de la API de Drive solo da la primera pestaña.
 - **Cada cuánto:** el cron corre cada 2 minutos en la máquina que sirve HELM.
   - En cada pasada pregunta a Drive la fecha de modificación de la hoja, que es una sola petición pequeña.
-  - Solo la baja cuando ha cambiado.
+  - Solo la baja cuando ha cambiado o cuando ha cambiado la config.
   - Un cambio en la hoja tarda en verse en HELM como mucho 2 minutos, más lo que tarde Google en actualizar esa fecha.
 
 ## Configuración
 
-Vive en `clients.config.crm_hoja` del perfil:
+Vive en `clients.config.crm_hoja` del perfil. La de Hugo:
 
 ```json
 {
   "activo": true,
   "hoja": "1WrQqF87raVZAI_ZoahAeJnhaolX44BMMPVCqmUR1RPo",
-  "pestana": "1275970549",
+  "pestana": "2096439805",
   "cabecera": 1,
-  "origen": "Hoja de Google",
-  "columnas": { "Nombre": "name", "Email": "email", "Teléfono": "phone", "Estado": "status", "Fecha": "created_at", "Notas": "notes" },
-  "etapas": { "Llamado": "contacted", "Cliente": "won" }
+  "cuentaGoogle": "silvestre",
+  "origen": "WhatsApp",
+  "columnas": {
+    "Nombre": "name", "Teléfono": ["phone", "whatsapp"], "Estado": "status", "Fuente": "source",
+    "📝 Notas de Hugo": "notes", "Primer contacto": "created_at", "Último mensaje": "created_at"
+  },
+  "etapas": {
+    "Prospectar": "lead", "Posible": "interesado", "Pendiente de pago": "proposal",
+    "Asesoría (cliente)": "won", "ExAsesoría": "won"
+  },
+  "excluir": { "Estado": ["Colaborador"] },
+  "vacios": ["Desconocida", "—"],
+  "ignorar": ["WhatsApp", "Días sin contacto", "Prioridad", "· Asesorias", "· ExAsesorias", "· Posible", "· Prospectar", "· Pendiente de pago", "· Colaborador@"]
 }
 ```
 
 - `hoja`: el trozo largo del enlace.
-- `pestana`: el número `gid=` del enlace.
+- `pestana`: el número `gid=` del enlace. La de Hugo es «📋 Leads». Las demás pestañas de su hoja salen de esa o son otra cosa.
 - `cabecera`: la fila donde están los títulos.
 - `columnas`: título de la columna en la hoja → campo del CRM.
   - Se compara sin acentos ni mayúsculas.
+  - Una columna puede ir a varios campos con una lista, como el teléfono de Hugo a `phone` y `whatsapp`.
   - Solo valen los campos de la lista `CAMPOS` de `api/_lib/crm-hoja.js`.
+  - Las columnas que no están aquí ni en `ignorar` van a «Datos de la hoja».
 - `etapas`: texto de la hoja → clave de etapa del pipeline.
   - Si un texto coincide con el nombre o la clave de una etapa, no hace falta ponerlo.
   - Una etapa que no se reconoce no mueve al contacto y sale en los avisos.
+- `excluir`: filas que no se pasan, por el valor de una columna. Con Hugo, los colaboradores, que no son leads.
+- `vacios`: valores que cuentan como celda vacía, como «Desconocida» en la fuente.
+- `ignorar`: columnas que ni se guardan ni cuentan para la huella.
+  - Por ejemplo «Días sin contacto», que cambia cada día sin que cambie nada de verdad.
+  - También el enlace de WhatsApp y las columnas de casillas que la hoja calcula sola.
 - `origen`: el `source` de los contactos que se crean, si la hoja no trae origen.
+- `cuentaGoogle` (opcional): slug del perfil cuyo Google se usa para leer. Si no se pone, el del propio perfil. Si es otro, tiene que estar permitido en `HELM_CRM_HOJA_PRESTADAS` (ver arriba).
+- `protegerGanados` (opcional, `true` si no se pone): que la hoja no baje de «Ganado» a quien no puso ella ahí.
 
 Para cambiar la config basta un `update` de `clients.config` que fusione la
 clave `crm_hoja`. La siguiente pasada nota el cambio y repasa la hoja entera.
@@ -110,7 +149,7 @@ node --env-file=.env.server scripts/crm-hoja-sync.mjs --perfil enformaconhugo --
   - Solo escribe cuando hay cambios, avisos nuevos o un error. Un mismo error se repite como mucho una vez por hora.
   - Nunca lleva datos de los leads: solo recuentos y números de fila.
 - **Estado entre pasadas:** `~/helm-data/crm-hoja/<perfil>.json`.
-  - Guarda solo la última fecha de modificación vista.
+  - Guarda la última fecha de modificación vista y, mientras dura la primera carga, `cargando`. Si la primera carga se corta a medias, la siguiente pasada la sigue tratando como primera carga.
   - Si se borra, la siguiente pasada repasa la hoja entera sin duplicar nada.
 
 ## Cómo se apaga
@@ -123,4 +162,4 @@ node --env-file=.env.server scripts/crm-hoja-sync.mjs --perfil enformaconhugo --
 
 - **Del todo:** quitar la línea `# helm-crm-hoja` del crontab en el minipc y en la VPS.
 - **Al apagarlo:** los contactos que ya entraron se quedan en el CRM. Para quitarlos, se buscan por `custom_fields->hoja->>hoja`.
-- **Si Google revoca el permiso:** sale `ERROR: Google ha revocado el acceso…` en el log. Se arregla volviendo a enlazar Google desde los Ajustes del perfil.
+- **Si Google revoca el permiso:** sale `ERROR: Google ha revocado el acceso…` en el log. Se arregla volviendo a enlazar Google desde los Ajustes del perfil que lee la hoja (con Hugo, `silvestre`).
