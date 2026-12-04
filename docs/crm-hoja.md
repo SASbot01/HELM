@@ -53,6 +53,10 @@ Va en **un solo sentido**, de la hoja a HELM. HELM nunca escribe en la hoja.
 - **Reporte del día.** El disparador `helm_report_crm_event` (migración 130) apunta en el reporte de hoy a quien entra o se mueve a contactado, interesado o venta.
   - En la primera carga, el guion quita del reporte de hoy los eventos que haya generado la propia carga, porque esos leads ya estaban así.
   - Después, un cambio de etapa en la hoja sí cuenta como movimiento del día.
+- **Historial de movimientos.** El disparador `helm_crm_movimiento` (migración 133) apunta en `crm_movimientos` cada alta y cada cambio de etapa con la hora de ahora. Lo lee Administración comercial.
+  - En la primera carga, el guion borra los movimientos que haya dejado la propia carga. Si no, saldrían hoy todas las altas y ventas de la hoja.
+  - Si la carga se corta, la siguiente vuelta borra también los de la vuelta anterior: el estado guarda `cargandoDesde`.
+  - Después, igual que en el reporte, los cambios de la hoja sí cuentan.
 
 Cada contacto que viene de la hoja lleva en `crm_contacts.custom_fields.hoja`:
 
@@ -155,7 +159,7 @@ node --env-file=.env.server scripts/crm-hoja-sync.mjs --perfil enformaconhugo --
   - Solo escribe cuando hay cambios, avisos nuevos o un error. Un mismo error se repite como mucho una vez por hora.
   - Nunca lleva datos de los leads: solo recuentos y números de fila.
 - **Estado entre pasadas:** `~/helm-data/crm-hoja/<perfil>.json`.
-  - Guarda la última fecha de modificación vista y, mientras dura la primera carga, `cargando`. Si la primera carga se corta a medias, la siguiente pasada la sigue tratando como primera carga.
+  - Guarda la última fecha de modificación vista y, mientras dura la primera carga, `cargando` y `cargandoDesde`. Si la primera carga se corta a medias, la siguiente pasada la sigue tratando como primera carga.
   - Si se borra, la siguiente pasada repasa la hoja entera sin duplicar nada.
 
 ## Cómo se apaga

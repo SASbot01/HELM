@@ -189,6 +189,25 @@ async function quitarEventosDeLaCarga(clientId, antes, ids) {
   return quitados
 }
 
+// ── El historial de movimientos ─────────────────────────────────────────────
+// El disparador helm_crm_movimiento (migración 133) apunta en crm_movimientos
+// cada alta y cada cambio de etapa con la hora de ahora, y lo lee
+// Administración comercial (api/comercial.js). En la primera carga tampoco es
+// verdad: saldrían hoy cientos de altas y de ventas que no son de hoy. Se quitan
+// los que haya dejado la carga. Después, los cambios de la hoja sí cuentan.
+async function quitarMovimientosDeLaCarga(clientId, desde, ids) {
+  const lista = [...ids]
+  let quitados = 0
+  for (let i = 0; i < lista.length; i += 100) {
+    const { data, error } = await supabase.from('crm_movimientos').delete()
+      .eq('client_id', clientId).eq('origen', 'trigger').gte('at', desde)
+      .in('contact_id', lista.slice(i, i + 100)).select('id')
+    if (error) throw error
+    quitados += (data || []).length
+  }
+  return quitados
+}
+
 // ── La cuenta de Google con la que se lee ───────────────────────────────────
 // Por defecto, la del propio perfil. Se puede leer con la de OTRO perfil (la de
 // la agencia, que ya ve la hoja) solo si el servidor lo permite para ESA hoja
@@ -248,7 +267,11 @@ async function pasada(cliente) {
   if (PRUEBA) { console.log(`[${slug}] PRUEBA${primeraCarga ? ' de la PRIMERA CARGA' : ''} (no se escribe nada)\n${describirPlan(plan, contactos)}`); return plan.resumen }
 
   const antes = primeraCarga ? await reportesDeHoy(cliente.id) : []
-  if (primeraCarga) guardarEstado(slug, { ...estado, cargando: true })
+  // Desde cuándo cuenta como «de la carga» en el historial: con un minuto de
+  // margen por si el reloj de la base va por detrás, y el de la carga cortada
+  // si esta es su segunda vuelta.
+  const desde = estado.cargandoDesde || new Date(Date.now() - 60_000).toISOString()
+  if (primeraCarga) guardarEstado(slug, { ...estado, cargando: true, cargandoDesde: desde })
   // Si una primera carga anterior se cortó, lo que ya metió también es «de la carga».
   const tocados = new Set(primeraCarga ? contactos.filter(deEstaHoja).map(c => String(c.id)) : [])
 
@@ -263,12 +286,13 @@ async function pasada(cliente) {
     tocados.add(String(a.id))
   }
   const quitados = primeraCarga && tocados.size ? await quitarEventosDeLaCarga(cliente.id, antes, tocados) : 0
+  const movQuitados = primeraCarga && tocados.size ? await quitarMovimientosDeLaCarga(cliente.id, desde, tocados) : 0
 
   const r = plan.resumen
   const huboAlgo = r.nuevos || r.actualizados || r.fuera
   const avisosNuevos = JSON.stringify(plan.avisos) !== JSON.stringify(estado.avisos || [])
   if (huboAlgo || avisosNuevos || !estado.ok) {
-    log(slug, `${primeraCarga ? 'PRIMERA CARGA · ' : ''}${r.filas} filas · ${r.nuevos} nuevos · ${r.actualizados} actualizados · ${r.iguales} iguales · ${r.fuera} fuera de la hoja${quitados ? ` · ${quitados} eventos de la carga quitados del reporte de hoy` : ''}`)
+    log(slug, `${primeraCarga ? 'PRIMERA CARGA · ' : ''}${r.filas} filas · ${r.nuevos} nuevos · ${r.actualizados} actualizados · ${r.iguales} iguales · ${r.fuera} fuera de la hoja${quitados ? ` · ${quitados} eventos de la carga quitados del reporte de hoy` : ''}${movQuitados ? ` · ${movQuitados} movimientos de la carga quitados del historial` : ''}`)
     for (const a of plan.avisos) log(slug, `⚠ ${a}`)
   }
   guardarEstado(slug, { ok: true, modificada: meta.modifiedTime, conf: firmaConf, pasada: new Date().toISOString(), resumen: r, avisos: plan.avisos })
