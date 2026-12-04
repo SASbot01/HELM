@@ -10,6 +10,7 @@
 //   · celda vacía                    → no borra lo que HELM ya tenga
 //   · fila que desaparece            → el contacto se queda en HELM; solo se marca `fuera`
 //   · «Ganado» que no puso la hoja   → la hoja no lo baja (una compra por Stripe es un hecho)
+//   · nombre que la hoja acorta      → se queda el de HELM («Ana» no pisa «Ana Ruiz López»)
 //   · fila sin fecha en la 1.ª carga → entra con la fecha de creación de la hoja, no como lead de hoy
 //
 // Idempotente: cada contacto guarda en `custom_fields.hoja` la clave de su fila
@@ -323,6 +324,7 @@ export function planificar({ tabla: cruda, contactos, conf, stages, clientId, si
   const ganadas = new Set(stages.filter(s => s.key === 'won' || norm(s.label) === 'ganado').map(s => s.key))
   const protegerGanados = conf.protegerGanados !== false
   const protegidos = []
+  const nombresConservados = []
   const fechaSinFecha = sinFecha && hoyMadrid(new Date(sinFecha)) !== hoy ? new Date(sinFecha).toISOString() : null
   const origenPropio = (s) => { const v = String(s || '').trim(); return v && v !== (conf.origen || ORIGEN_POR_DEFECTO) && v !== ORIGEN_POR_DEFECTO }
   const { pares, faltan } = emparejarTitulos(conf.columnas, tabla.titulos)
@@ -423,6 +425,10 @@ export function planificar({ tabla: cruda, contactos, conf, stages, clientId, si
       // El origen es de dónde vino la primera vez: si HELM ya sabe uno propio
       // (Stripe, la landing…), la hoja no lo cambia.
       if (campo === 'source' && origenPropio(c.source)) continue
+      // Un nombre que en la hoja es solo un trozo del de HELM («Ana» frente a
+      // «Ana Ruiz López», que trajo Stripe o la landing) no lo pisa: se perdería
+      // el apellido. Si la hoja trae otro nombre o uno más largo, sí manda.
+      if (campo === 'name' && recortaNombre(c.name, v)) { nombresConservados.push(f.fila); continue }
       if (campo === 'tags') {
         const union = [...new Set([...(Array.isArray(c.tags) ? c.tags : []), ...v])]
         if (!iguales(union, c.tags)) cambios.tags = union
@@ -472,6 +478,7 @@ export function planificar({ tabla: cruda, contactos, conf, stages, clientId, si
   const filasDuplicadas = crear.filter(c => porNombre.has(norm(c.datos.name))).map(c => c.fila)
   if (filasDuplicadas.length) avisos.push(`${filasDuplicadas.length} fila(s) nueva(s) se llaman igual que un contacto que ya estaba sin su correo ni su teléfono (¿el mismo, entrado por Stripe?): entran aparte. Si es el mismo, pon en HELM el teléfono de la hoja a ese contacto (y borra el duplicado si ya entró): en la siguiente pasada se engancha. Filas: ${resumenFilas(filasDuplicadas)}.`)
   if (protegidos.length) avisos.push(`${protegidos.length} contacto(s) en «Ganado» en HELM (Stripe o a mano) tienen otra etapa en la hoja: se quedan en Ganado (crm_hoja.protegerGanados). Filas: ${resumenFilas(protegidos)}.`)
+  if (nombresConservados.length) avisos.push(`${nombresConservados.length} contacto(s) tienen en HELM un nombre más completo que el de la hoja, que es solo una parte de él: se queda el de HELM. Filas: ${resumenFilas(nombresConservados)}.`)
 
   return {
     crear, actualizar, marcarFuera, iguales: sinCambios, avisos,
@@ -488,9 +495,16 @@ export function planificar({ tabla: cruda, contactos, conf, stages, clientId, si
       excluidas: tabla.excluidas,
       posiblesDuplicados: filasDuplicadas.length,
       protegidos: protegidos.length,
+      nombresConservados: nombresConservados.length,
       sinFecha: crear.filter(c => c.sinFecha).length,
     },
   }
+}
+
+/** ¿El nombre de la hoja es solo un trozo del que ya tiene HELM? («Ana» dentro de «Ana Ruiz»). */
+function recortaNombre(enHelm, enHoja) {
+  const a = norm(enHelm), b = norm(enHoja)
+  return Boolean(a && b && a !== b && a.includes(b))
 }
 
 /** «3, 7, 12… (+40)»: números de fila, nunca datos. */

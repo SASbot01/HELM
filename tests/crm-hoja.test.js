@@ -283,4 +283,19 @@ describe('crm-hoja · primera carga y ventas', () => {
     const p3 = pl(conMeta, 'Teléfono,Estado\n612345678,Posible\n')
     expect(p3.actualizar[0]?.patch.status).toBeUndefined()
   })
+
+  it('la hoja no acorta un nombre que HELM tiene más completo; uno distinto o más largo, sí entra', () => {
+    const c = (id, phone, name) => ({ id, phone, name, status: 'lead', source: 'stripe', custom_fields: {} })
+    const existentes = [c('a', '612345678', 'Ana Ruiz López'), c('b', '699111222', 'pepe'), c('d', '677000111', 'Luis'), c('e', '655000222', 'maría')]
+    const csv = 'Teléfono,Nombre\n612345678,Ana\n699111222,José García\n677000111,Luis Gómez\n655000222,María'
+    const p = pl(existentes, csv, { conf: { columnas: { 'Teléfono': 'phone', Nombre: 'name' } } })
+    const nombre = (id) => p.actualizar.find(a => a.id === id).patch.name
+    expect(nombre('a')).toBeUndefined() // «Ana» es un trozo de «Ana Ruiz López»: se queda el de HELM
+    expect(nombre('b')).toBe('José García') // otro nombre: manda la hoja
+    expect(nombre('d')).toBe('Luis Gómez') // más largo: manda la hoja
+    expect(nombre('e')).toBe('María') // solo cambian mayúsculas o acentos: manda la hoja
+    expect(p.resumen.nombresConservados).toBe(1)
+    expect(p.avisos.join(' ')).toMatch(/nombre más completo.*Filas: 2\./)
+    expect(p.avisos.join(' ')).not.toMatch(/Ruiz/)
+  })
 })

@@ -32,7 +32,7 @@ Va en **un solo sentido**, de la hoja a HELM. HELM nunca escribe en la hoja.
 - **La hoja manda en lo que trae.** Cuando una fila cambia, sus campos pisan lo que hubiera en HELM.
   - Si en HELM se editó a mano un campo que también está en la hoja, ese cambio dura hasta que se toque esa fila en la hoja.
   - Lo que la hoja no trae, como las subetapas, el responsable o las actividades, no se toca nunca.
-- **Hay tres excepciones:**
+- **Hay cuatro excepciones:**
   - **Ganado.** Si el contacto está en «Ganado» en HELM y no lo puso la hoja, la hoja no lo baja. Ese «Ganado» viene de una compra por Stripe o de un cambio a mano, y la hoja suele ir por detrás del pago.
     - Sale un aviso con las filas.
     - Si fue la propia hoja la que dijo «ganado» y ahora dice otra cosa, sí manda: se entiende que lo ha corregido.
@@ -40,6 +40,7 @@ Va en **un solo sentido**, de la hoja a HELM. HELM nunca escribe en la hoja.
     - Se apaga con `crm_hoja.protegerGanados = false`, y entonces manda siempre la hoja.
   - **Origen.** El `source` es por dónde entró la primera vez. Si HELM ya tiene uno propio (Stripe, la landing…), la hoja no lo cambia. Solo lo rellena si está vacío o es el de la hoja.
   - **Etiquetas.** Las de la hoja se suman a las que ya tenía el contacto.
+  - **Nombre recortado.** Si el nombre de la hoja es solo una parte del que tiene HELM (por ejemplo, la hoja dice «Ana» y Stripe trajo «Ana Ruiz López»), se queda el de HELM y sale un aviso con las filas. Si la hoja trae otro nombre, uno más largo o solo cambia mayúsculas o acentos, manda la hoja.
 - **Fecha de entrada.** Si una columna va a `created_at` y la fecha es de otro día, el contacto entra con esa fecha. Si es de hoy o no hay fecha, entra con la hora real, como cualquier lead nuevo.
   - Por eso el aviso de leads por WhatsApp de la agencia (`~/helm-ops/whatsapp-avisos`) solo salta con los de hoy y no con el histórico.
   - Si varias columnas van a `created_at`, vale la primera que tenga una fecha.
