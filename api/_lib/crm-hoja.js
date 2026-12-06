@@ -403,7 +403,10 @@ export function planificar({ tabla: cruda, contactos, conf, stages, clientId, si
     if (c) { destino.set(k, c); ocupados.add(c.id) }
   }
 
-  const primeraEtapa = stages[0]?.key || 'lead'
+  // Una fila sin etapa entra como lead: en `lead` si el pipeline la tiene (desde
+  // el 6-dic-2026 los pipelines de Silvestre AI empiezan por «Acceso dado Skool»,
+  // que es de la academia) y si no, en la primera columna, como siempre.
+  const primeraEtapa = stages.find(s => s.key === 'lead')?.key || stages[0]?.key || 'lead'
   const crear = [], actualizar = []
   let sinCambios = 0
   for (const [k, f] of porClave) {

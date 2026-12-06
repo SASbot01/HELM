@@ -58,7 +58,9 @@ async function destinoDe(form) {
   const existe = (key) => stages.find(s => s.key === key)?.key || null
   return {
     pipelineId: pipeline.id,
-    stage: existe(form.stage_key) || stages[0]?.key || 'lead',
+    // Sin etapa elegida, `lead` si el embudo la tiene (la primera columna puede ser
+    // «Acceso dado Skool», que es de la academia) y si no, la primera.
+    stage: existe(form.stage_key) || existe('lead') || stages[0]?.key || 'lead',
     // La etapa de "ya ha reservado hora", si el formulario la declara y sigue
     // existiendo en el embudo. Null = este formulario no distingue las dos
     // cosas y todos sus leads entran igual.

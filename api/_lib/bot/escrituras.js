@@ -109,7 +109,9 @@ export const ESCRITURAS = [
       const notas = textoLibre(a.notas, 'notas')
       const pipelines = await pipelinesDe(id)
       const pl = pipelinePorNombre(pipelines, a.pipeline)
-      let etapa = pl.stages[0]
+      // Sin etapa, `lead` si el pipeline la tiene (la primera columna puede ser
+      // «Acceso dado Skool», que es de la academia) y si no, la primera.
+      let etapa = pl.stages.find(s => s.key === 'lead') || pl.stages[0]
       if (a.etapa) {
         const r = resolverEtapa(a.etapa, pl.stages)
         if (r.error) throw falla(`${r.error} Las de «${pl.name}»: ${r.opciones.join(', ')}.`)

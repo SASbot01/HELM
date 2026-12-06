@@ -383,6 +383,16 @@ describe('etapas del CRM', () => {
     expect(repe.texto).toMatch(/Ya existe/)
     expect(insertados('crm_contacts')).toHaveLength(1)
   })
+
+  it('crear un contacto sin etapa en un pipeline que empieza por «Acceso dado Skool»: entra en `lead`', async () => {
+    tablas.crm_pipelines.push({
+      id: randomUUID(), client_id: P.ddc.id, name: 'Lead magnet', is_default: false, created_at: '2026-03-01',
+      stages: [{ key: 'acceso_dado', label: 'Acceso dado Skool' }, { key: 'lead', label: 'Lead magnet' }, { key: 'won', label: 'Cerrado' }],
+    })
+    const r = await h('crm_crear_contacto').ejecutar({ perfil: 'DCC', nombre: 'Eva', email: 'eva@example.com', pipeline: 'Lead magnet' })
+    expect(r.ok, r.texto).toBe(true)
+    expect(insertados('crm_contacts')[0]).toMatchObject({ client_id: P.ddc.id, status: 'lead' })
+  })
 })
 
 // ── Cuotas ──────────────────────────────────────────────────────────────────
