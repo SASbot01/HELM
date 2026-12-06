@@ -59,7 +59,7 @@ export default function Redes({ clientId, sinCuentas = false, onNavigate }) {
   const [error, setError] = useState('')
   const cargar = useCallback(() => {
     if (!clientId) return
-    redesApi.status(clientId).then(d => { setEstado(d); setError('') }).catch(e => setError(e.message))
+    redesApi.status(clientId).then(d => { setEstado({ ...(d || {}), redes: Array.isArray(d?.redes) ? d.redes : [] }); setError('') }).catch(e => setError(e.message))
   }, [clientId])
   useEffect(() => { cargar() }, [cargar])
 
@@ -91,7 +91,7 @@ export function CuentasRedes({ clientId }) {
   const [error, setError] = useState('')
   const cargar = useCallback(() => {
     if (!clientId) return
-    redesApi.status(clientId).then(d => { setEstado(d); setError('') }).catch(e => setError(e.message))
+    redesApi.status(clientId).then(d => { setEstado({ ...(d || {}), redes: Array.isArray(d?.redes) ? d.redes : [] }); setError('') }).catch(e => setError(e.message))
   }, [clientId])
   useEffect(() => { cargar() }, [cargar])
   if (!estado) return <p className="rd-vacio">{error || 'Cargando…'}</p>

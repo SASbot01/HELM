@@ -22,9 +22,9 @@ import { barrasDe } from './metricas-barras.js'
 import './metricas.css'
 
 // Una sola serie por gráfica: el oro del acento, el mismo de las del Informe.
-const COLOR = '#d9b66b'
-const EJE = { fill: '#8d8d95', fontSize: 11 }
-const REJILLA = 'rgba(255,255,255,0.06)'
+const COLOR = '#1d5bd8'
+const EJE = { fill: '#5a697f', fontSize: 11 }
+const REJILLA = '#e8edf4'
 
 const PERIODOS = [
   { key: '15', label: '15 días' },
@@ -79,12 +79,12 @@ function VisitasPorPieza({ piezas, mediana }) {
         <BarChart data={datos} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap={2}>
           <CartesianGrid stroke={REJILLA} vertical={false} />
           <XAxis
-            dataKey="i" tick={EJE} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.12)' }}
+            dataKey="i" tick={EJE} tickLine={false} axisLine={{ stroke: '#cdd5e1' }}
             tickFormatter={(i) => (tramo ? (datos[i] ? tramo.eje(datos[i]) : '') : dia(datos[i]?.fecha))} interval="preserveStartEnd" minTickGap={48}
           />
           <YAxis tickFormatter={corto} tick={EJE} axisLine={false} tickLine={false} width={40} />
           <Tooltip
-            cursor={{ fill: 'rgba(255,255,255,0.05)' }}
+            cursor={{ fill: 'rgba(29,91,216,0.06)' }}
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null
               const p = payload[0].payload
@@ -108,7 +108,7 @@ function VisitasPorPieza({ piezas, mediana }) {
               )
             }}
           />
-          {referencia != null && <ReferenceLine y={referencia} stroke="#a3a3ad" strokeDasharray="5 4" />}
+          {referencia != null && <ReferenceLine y={referencia} stroke="#94a3b8" strokeDasharray="5 4" />}
           <Bar dataKey="visitas" radius={[3, 3, 0, 0]} maxBarSize={22}>
             {datos.map(p => <Cell key={tramo ? p.desde : p.url} fill={COLOR} fillOpacity={p.visitas >= referencia ? 1 : 0.5} />)}
           </Bar>

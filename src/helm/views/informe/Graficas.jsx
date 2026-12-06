@@ -16,11 +16,11 @@ import {
   Tooltip, ResponsiveContainer, Cell,
 } from 'recharts'
 
-export const COLOR_FACTURADO = '#d9b66b'
-export const COLOR_COBRADO = '#a3a3ad'
+export const COLOR_FACTURADO = '#1d5bd8'
+export const COLOR_COBRADO = '#0a8a55'
 
-const EJE = { fill: '#8d8d95', fontSize: 11 }
-const REJILLA = 'rgba(96,186,214,0.10)'
+const EJE = { fill: '#5a697f', fontSize: 11 }
+const REJILLA = '#e8edf4'
 
 // Los nombres de programa que escribe la gente son larguísimos ("Asesoría
 // semestral Enformaconhugo 🏋 Fraccionado 3 plazos."). En el eje se recortan:
@@ -41,7 +41,7 @@ function EtiquetaPrograma({ x, y, payload }) {
   return (
     <text
       x={x} y={y} dy={4} textAnchor="end"
-      fill="#8d8d95" fontSize={11}
+      fill="#5a697f" fontSize={11}
     >
       {recorta(payload.value, 22)}
     </text>
@@ -120,13 +120,13 @@ export function Evolucion({ serie }) {
               </linearGradient>
             </defs>
             <CartesianGrid stroke={REJILLA} vertical={false} />
-            <XAxis dataKey="mes" tick={EJE} axisLine={{ stroke: 'rgba(96,186,214,0.18)' }} tickLine={false} />
+            <XAxis dataKey="mes" tick={EJE} axisLine={{ stroke: '#cdd5e1' }} tickLine={false} />
             <YAxis tickFormatter={corto} tick={EJE} axisLine={false} tickLine={false} width={46} />
-            <Tooltip content={<Globo />} cursor={{ stroke: 'rgba(96,186,214,0.28)' }} />
+            <Tooltip content={<Globo />} cursor={{ stroke: '#9fb3d1' }} />
             <Area
               type="monotone" dataKey="facturado" name="Facturado"
               stroke={COLOR_FACTURADO} strokeWidth={2} fill="url(#helm-g-fact)"
-              dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#121213' }}
+              dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#ffffff' }}
             />
             {/* Discontinua a propósito: cuando todo lo facturado está
                 cobrado las dos líneas coinciden, y con las dos continuas la
@@ -134,7 +134,7 @@ export function Evolucion({ serie }) {
             <Area
               type="monotone" dataKey="cobrado" name="Cobrado"
               stroke={COLOR_COBRADO} strokeWidth={2} strokeDasharray="5 4" fill="none"
-              dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#121213' }}
+              dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#ffffff' }}
             />
           </AreaChart>
         </ResponsiveContainer>
@@ -164,7 +164,7 @@ export function PorPrograma({ tabla }) {
               axisLine={false} tickLine={false} interval={0}
             />
             <Tooltip
-              cursor={{ fill: 'rgba(96,186,214,0.06)' }}
+              cursor={{ fill: 'rgba(29,91,216,0.06)' }}
               content={({ active, payload, label }) => {
                 if (!active || !payload?.length) return null
                 const f = payload[0].payload

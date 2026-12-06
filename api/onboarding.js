@@ -18,6 +18,8 @@
 //   GET  ?action=biblia     &clientId=                    → devuelve las dos Biblias
 //   POST ?action=save      { clientId, kind, content }   → guarda una Biblia editada
 //   POST ?action=enlace    { clientId }                  → enlace público del alta
+//   POST ?action=sugerir   { clientId, form, campo, respuestas } → lo que propone la IA
+//                          para una pregunta 'ia' de Onboarding › Formularios → { texto }
 //   GET  ?action=alta       &t=<token>                    → (público) el alta del enlace
 //   POST ?action=alta      { t, answers, enviar? }       → (público) guarda el alta
 //   GET  ?action=alta-publica-agencia &a=<slug>           → (público) a qué agencia irá el alta
@@ -38,6 +40,7 @@ import { llmChat } from './_lib/llm.js'
 import { notificar, notificarAgencia } from './_lib/notificar.js'
 import { crearPerfil, deshacerPerfilNuevo } from './perfiles.js'
 import { ONBOARDING_ALTA } from '../src/helm/onboarding/alta.js'
+import { FORMULARIOS_ONBOARDING, formularioPorClave, aTexto } from '../src/helm/onboarding/formularios.js'
 import { PRIVACIDAD_VERSION, TELEFONO_RE } from '../src/pages/altaPublica.js'
 
 const MAX_TOKENS = 3500
@@ -67,7 +70,10 @@ Reglas:
    incomoda y las creencias que combate.
 ## Modelo de negocio — qué vende, la transformación A→B, por qué le eligen,
    método/pasos y objeción nº1.
-## Cliente ideal — el avatar: quién es, su dolor, su deseo y sus objeciones.`,
+## Cliente ideal — el avatar: quién es, su dolor, su deseo y sus objeciones.
+## La oferta — si el dossier trae «Tu oferta»: promesa en una frase, qué
+   incluye, precio, bonus, garantía, escasez y urgencia, y preguntas frecuentes
+   con su respuesta. Si no lo trae, omite esta sección.`,
   },
   contenido: {
     title: 'Biblia de Contenido',
@@ -146,6 +152,92 @@ async function archivarBiblia(clientId, kind, title, content) {
     if (error) throw new Error(error.message)
   } catch (err) {
     console.warn('[onboarding] no se pudo archivar la Biblia:', err.message)
+  }
+}
+
+// ── Onboarding › Formularios (src/helm/onboarding/formularios.js) ─────────
+// «Tu cliente ideal» y «Tu oferta» se guardan como documentos de la Biblioteca
+// (helm_library, etiqueta onboarding:<key>) desde el panel. Aquí se leen para
+// dos cosas: meterlos en el dossier de la Biblia y dar contexto a la IA cuando
+// propone una respuesta.
+async function formulariosDelPerfil(clientId, { salvo } = {}) {
+  // Se trae la Biblioteca del perfil (son pocas filas) y se filtra aquí por la
+  // etiqueta. Y si falla, la Biblia se genera igual con el resto del dossier.
+  let data = null
+  try {
+    const r = await supabase.from('helm_library').select('content, tags').eq('client_id', clientId)
+    if (r.error) { console.warn('[onboarding] formularios:', r.error.message); return '' }
+    data = (r.data || []).filter(d => Array.isArray(d.tags) && d.tags.includes('onboarding'))
+  } catch (e) { console.warn('[onboarding] formularios:', e?.message || e); return '' }
+  return FORMULARIOS_ONBOARDING
+    .filter(f => f.key !== salvo)
+    .map(f => (data || []).find(d => Array.isArray(d.tags) && d.tags.includes(`onboarding:${f.key}`))?.content || '')
+    .filter(t => t.trim())
+    .join('\n\n')
+}
+
+// Las respuestas que manda el panel, solo las preguntas que existen y con
+// topes: texto, o lista de opciones que estén entre las de la pregunta.
+function respuestasLimpias(form, r) {
+  const out = {}
+  if (!esObjeto(r)) return out
+  for (const p of form.preguntas) {
+    const v = r[p.key]
+    if (Array.isArray(v)) out[p.key] = v.filter(x => typeof x === 'string' && (p.opciones || []).includes(x))
+    else if (typeof v === 'number' && p.tipo === 'escala') out[p.key] = Math.min(5, Math.max(1, Math.round(v)))
+    else if (typeof v === 'string') out[p.key] = v.replaceAll('\u0000', '').replace(SURROGATE_SUELTO, '').slice(0, 4000)
+  }
+  return out
+}
+
+const SUGERIR_SISTEMA = `Eres estratega de marketing y ventas. Ayudas a un negocio a definir su
+cliente ideal y su oferta con el método de «$100M Offers» de Alex Hormozi
+(ecuación del valor: resultado soñado y probabilidad de lograrlo arriba;
+tiempo y esfuerzo abajo) y el de avatar de cliente (nicho concreto, dolor
+con sus palabras, para quién no es).
+
+Reglas:
+· Español de España, frases cortas y concretas, con las palabras del cliente
+  ideal cuando aparezcan.
+· Usa SOLO lo que hay en las respuestas. No inventes cifras, casos ni logros:
+  si falta un dato, escribe [poner aquí …] en su lugar.
+· Devuelve SOLO el texto pedido, sin introducción ni comentarios.`
+
+// POST ?action=sugerir: la propuesta de la IA para una pregunta 'ia'.
+async function sugerir(req, res, clientId) {
+  const gate = rateLimit({ key: `onb-sug:${clientId}`, max: 20, windowMs: 60_000 })
+  if (!gate.ok) {
+    res.setHeader('Retry-After', String(gate.retryAfter))
+    return res.status(429).json({ error: 'Demasiadas propuestas seguidas: espera un momento.', retryAfter: gate.retryAfter })
+  }
+  const { form: formKey, campo, respuestas } = req.body || {}
+  const form = formularioPorClave(String(formKey || ''))
+  const pregunta = form?.preguntas.find(p => p.key === campo && p.tipo === 'ia')
+  if (!pregunta) return res.status(400).json({ error: 'Esa pregunta no existe o no la propone la IA.' })
+
+  const propias = respuestasLimpias(form, respuestas)
+  delete propias[pregunta.key]
+  const texto = aTexto(form, propias)
+  if (!/\n## /.test(texto)) return res.status(400).json({ error: 'Contesta antes algunas preguntas: la IA necesita algo de lo que partir.' })
+  const otros = await formulariosDelPerfil(clientId, { salvo: form.key })
+  const { data: perfil } = await supabase.from('clients').select('name, brand_name').eq('id', clientId).maybeSingle()
+  const marca = perfil?.brand_name || perfil?.name || ''
+
+  const user = [
+    `TAREA: ${pregunta.ia}`,
+    marca ? `NEGOCIO: ${marca}` : '',
+    `RESPUESTAS DE «${form.titulo}»:\n\n${texto.slice(0, 14000)}`,
+    otros ? `LO QUE YA TIENE EN OTROS FORMULARIOS:\n\n${otros.slice(0, 10000)}` : '',
+  ].filter(Boolean).join('\n\n---\n\n')
+
+  try {
+    const out = await llmChat({
+      clientId, system: SUGERIR_SISTEMA, messages: [{ role: 'user', content: user }],
+      maxTokens: 700, temperature: 0.7,
+    })
+    return res.status(200).json({ texto: String(out || '').trim().slice(0, 4000) })
+  } catch (err) {
+    return res.status(err.statusCode || 502).json({ error: err.message || 'La IA no ha podido proponer nada ahora.' })
   }
 }
 
@@ -1009,6 +1101,9 @@ export default async function handler(req, res) {
     })
   }
 
+  // POST ?action=sugerir → lo que propone la IA en una pregunta de Formularios.
+  if (req.method === 'POST' && action === 'sugerir') return await sugerir(req, res, clientId)
+
   // POST ?action=generate → sintetiza una Biblia con el modelo local.
   if (req.method === 'POST' && action === 'generate') {
     const gate = rateLimit({ key: `onb:${getClientIp(req)}`, max: 10, windowMs: 60_000 })
@@ -1017,9 +1112,15 @@ export default async function handler(req, res) {
       return res.status(429).json({ error: 'Demasiadas generaciones seguidas.', retryAfter: gate.retryAfter })
     }
 
-    const { kind, dossier, form } = req.body || {}
+    const { kind, form } = req.body || {}
     if (!SPECS[kind]) return res.status(400).json({ error: 'kind inválido (empresa | contenido)' })
-    if (!dossier?.trim()) return res.status(400).json({ error: 'El onboarding está vacío: no hay nada que sintetizar.' })
+    // Lo del panel (alta y contenido) más los formularios de la Biblioteca
+    // («Tu cliente ideal», «Tu oferta»), que se leen aquí.
+    const dossier = [
+      typeof req.body?.dossier === 'string' ? req.body.dossier.trim() : '',
+      await formulariosDelPerfil(clientId),
+    ].filter(Boolean).join('\n\n')
+    if (!dossier) return res.status(400).json({ error: 'El onboarding está vacío: no hay nada que sintetizar.' })
 
     const { system, messages } = buildPrompt(kind, dossier)
     let content

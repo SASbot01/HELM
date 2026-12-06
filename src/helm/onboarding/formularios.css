@@ -1,0 +1,62 @@
+/* HELM — Onboarding › Formularios (FormulariosOnboarding.jsx). Usa las clases
+   del alta (helm-onb-*) de theme.css y añade lo propio: el número de cada
+   pregunta, la ayuda, el ejemplo, la marca de «ya contestado», el botón de la
+   IA y los avisos del final. */
+.helm-onb-forms { display: flex; flex-direction: column; gap: 12px; margin-bottom: 26px; }
+.helm-onbf-card { text-align: left; cursor: pointer; font-family: inherit; color: var(--text); }
+.helm-onbf-card-pie { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.helm-onbf-card-pie .helm-onb-card-tag { display: inline-flex; align-items: center; gap: 5px; margin: 0; }
+.helm-onbf-card-n { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--cyan); font-variant-numeric: tabular-nums; }
+
+.helm-onbf-biblia {
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.helm-onbf-biblia > svg { color: var(--cyan); flex-shrink: 0; }
+.helm-onbf-biblia p { margin: 0; flex: 1; font-size: 12.5px; line-height: 1.5; color: var(--text-dim); }
+.helm-onbf-biblia .helm-btn { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; }
+
+.helm-onbf { display: flex; flex-direction: column; gap: 16px; }
+.helm-onbf-cabeza {
+  position: sticky; top: -1px; z-index: 3; display: flex; flex-direction: column; gap: 8px;
+  padding: 2px 0 10px; background: var(--panel);
+}
+.helm-onbf-lead { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-dim); }
+.helm-onbf-nota {
+  margin: 0; font-size: 12px; line-height: 1.5; color: var(--text);
+  background: color-mix(in srgb, var(--cyan) 9%, transparent); border-radius: var(--radius-sm); padding: 7px 10px;
+}
+.helm-onbf-seccion { padding: 18px 20px; }
+
+.helm-onbf-q > label { display: flex; align-items: flex-start; gap: 9px; flex-wrap: wrap; }
+.helm-onbf-n {
+  flex: 0 0 auto; width: 21px; height: 21px; border-radius: 50%; display: inline-grid; place-items: center;
+  background: var(--panel-2); border: 1px solid var(--border-2); color: var(--text-dim);
+  font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 0;
+}
+.helm-onbf-q.done .helm-onbf-n { background: var(--cyan); border-color: transparent; color: var(--on-accent); }
+.helm-onbf-n.ia { background: color-mix(in srgb, var(--violet) 22%, transparent); border-color: var(--violet); color: var(--text); }
+.helm-onbf-tag {
+  font-size: 10px; letter-spacing: .6px; text-transform: uppercase; color: var(--amber);
+  border: 1px solid color-mix(in srgb, var(--amber) 50%, transparent); border-radius: 20px; padding: 1px 7px; margin-top: 2px;
+}
+.helm-onbf-ayuda { font-size: 12px; line-height: 1.5; color: var(--text-mut); margin-top: -3px; }
+.helm-onbf-ej {
+  font-size: 12px; line-height: 1.5; color: var(--text-dim);
+  background: var(--bg-1); border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 7px 10px;
+}
+.helm-onbf-ej b { color: var(--text); font-weight: 600; }
+.helm-onbf-escala { max-width: 300px; }
+.helm-onbf-ia { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.helm-onbf-ia .helm-btn { display: inline-flex; align-items: center; gap: 6px; }
+
+.helm-onbf-avisos {
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); border-radius: var(--radius);
+  background: color-mix(in srgb, var(--amber) 7%, transparent); padding: 14px 18px;
+}
+.helm-onbf-avisos h4 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: 13.5px; color: var(--text); }
+.helm-onbf-avisos h4 svg { color: var(--amber); }
+.helm-onbf-avisos ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+.helm-onbf-avisos li { font-size: 12.5px; line-height: 1.5; color: var(--text-dim); }
+.helm-onbf-acciones { align-items: center; }
+.helm-onbf-acciones .helm-onb-save { margin-right: auto; }

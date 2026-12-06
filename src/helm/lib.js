@@ -761,6 +761,10 @@ export const onboardingApi = {
   saveBiblia: (clientId, kind, content) =>
     apiFetch('/api/onboarding?action=save', { method: 'POST', body: { clientId, kind, content } }),
   enlaceAlta: (clientId) => apiFetch('/api/onboarding?action=enlace', { method: 'POST', body: { clientId } }),
+  // Lo que la IA propone para una pregunta de tipo 'ia' de Onboarding › Formularios
+  // (onboarding/formularios.js), con lo ya contestado. → { texto }
+  sugerir: (clientId, form, campo, respuestas) =>
+    apiFetch('/api/onboarding?action=sugerir', { method: 'POST', body: { clientId, form, campo, respuestas } }),
 }
 
 // ── Altas recibidas: el alta pública sin perfil (helmm.app/alta) ───────
