@@ -575,6 +575,7 @@ describe('cómo nace un perfil: lo mismo desde el panel que desde el servidor', 
     expect(pipelineMod.DEFAULT_STAGES).toBe(perfilNuevo.DEFAULT_STAGES)
     expect(pipelineMod.DEFAULT_SUBSTAGES).toBe(perfilNuevo.DEFAULT_SUBSTAGES)
     expect(pipelineMod.PIPELINE_VIRTUAL.stages).toBe(perfilNuevo.DEFAULT_STAGES)
+    expect(pipelineMod.NUEVO_PIPELINE_STAGES).toBe(perfilNuevo.DEFAULT_STAGES)
     expect(perfilNuevo.pipelineInicial('c-1')).toEqual({
       client_id: 'c-1', name: 'Pipeline', is_default: true,
       stages: perfilNuevo.DEFAULT_STAGES, substages: perfilNuevo.DEFAULT_SUBSTAGES,

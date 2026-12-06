@@ -25,11 +25,9 @@ export { DEFAULT_STAGES, DEFAULT_SUBSTAGES }
 // Etapas de arranque de un pipeline NUEVO: mínimas a propósito. Un pipeline de
 // partnerships o de soporte no tiene por qué parecerse al de ventas, y es más
 // rápido añadir dos etapas que borrar cinco que no pintan nada.
-export const NUEVO_PIPELINE_STAGES = [
-  { key: 'entrada', label: 'Entrada', tone: '' },
-  { key: 'en_curso', label: 'En curso', tone: 'cyan' },
-  { key: 'cerrado', label: 'Cerrado', tone: 'green' },
-]
+// Un pipeline nuevo nace con las mismas etapas que un perfil nuevo (las de
+// «Lead magnet»): desde el 6-dic-2026 todos los de Silvestre AI llevan esas.
+export const NUEVO_PIPELINE_STAGES = DEFAULT_STAGES
 
 export const TONES = ['', 'cyan', 'violet', 'amber', 'green', 'red']
 
@@ -192,7 +190,7 @@ export async function createPipeline(clientId, name) {
       client_id: clientId,
       name: limpio,
       stages: NUEVO_PIPELINE_STAGES,
-      substages: {},
+      substages: DEFAULT_SUBSTAGES,
       is_default: false,
     })
     .select('id, name, stages, substages, is_default').single()

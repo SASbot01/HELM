@@ -31,27 +31,50 @@ export const RUTAS_DE_LA_WEB = new Set([
   'privacidad', 'aviso-legal', 'agents',
 ])
 
-// El pipeline con el que arranca un perfil que no ha tocado nada. El CRM
-// (crm/pipeline.js) lo reexporta y lo enseña como pipeline virtual mientras el
-// perfil no tenga ninguna fila en crm_pipelines.
+// Las etapas con las que nace un perfil y cualquier pipeline nuevo: las 14 de
+// «Lead magnet» (antes «School», de HELM Academy), que desde el 6-dic-2026
+// llevan todos los pipelines de los clientes de Silvestre AI (Alex). Las claves
+// no se cambian: otros sitios las escriben tal cual —`lead` los formularios y
+// la hoja, `llamada_agendada` los formularios con reserva, `won` Stripe, la hoja
+// y Telegram (y el reporte del día la cuenta como venta), `lost` la importación
+// de Stripe—. El CRM (crm/pipeline.js) las reexporta y las enseña como pipeline
+// virtual mientras el perfil no tenga ninguna fila en crm_pipelines.
 export const DEFAULT_STAGES = [
-  { key: 'lead', label: 'Lead', tone: '' },
-  { key: 'contactado', label: 'Contactado', tone: 'cyan' },
-  { key: 'interesado', label: 'Interesado', tone: 'cyan' },
-  { key: 'cita', label: 'Cita agendada', tone: 'amber' },
-  { key: 'propuesta', label: 'Propuesta', tone: 'violet' },
-  { key: 'seguimiento', label: 'Seguimiento futuro', tone: 'amber' },
-  { key: 'ganado', label: 'Ganado', tone: 'green' },
-  { key: 'perdido', label: 'Perdido', tone: 'red' },
+  { key: 'acceso_dado', label: 'Acceso dado Skool', tone: '' },
+  { key: 'lead', label: 'Lead magnet', tone: '' },
+  { key: 'contactado', label: '1 Contactado', tone: 'cyan' },
+  { key: 'contactado_2', label: '2 Contactado', tone: 'violet' },
+  { key: 'contactado_3', label: '3 Contactado', tone: 'amber' },
+  { key: 'interesado', label: 'Interesados', tone: 'green' },
+  { key: 'llamada_agendada', label: 'Agendado', tone: 'green' },
+  { key: 'reagendar', label: 'Reagendar', tone: 'red' },
+  { key: 'seguimiento', label: '1 Seguimiento', tone: 'violet' },
+  { key: 'seguimiento_2', label: '2 Seguimiento', tone: 'amber' },
+  { key: 'seguimiento_3', label: '3 Seguimiento', tone: 'red' },
+  { key: 'won', label: 'Cerrado', tone: 'green' },
+  { key: 'onboarding', label: 'Onboarding', tone: 'green' },
+  { key: 'lost', label: 'Descartado', tone: 'red' },
 ]
 
-// Subetapas por defecto. Solo la de seguimiento trae contenido: es el caso que
-// pedía el informe (saber a cuánto vista es cada seguimiento).
+// Las subetapas, también las de «Lead magnet».
+const LLAMADAS = (segunda) => [
+  { key: 'sub', label: '2 CALL + WHTS' }, { key: 'sub_2', label: segunda[0] }, { key: 'sub_3', label: segunda[1] },
+]
 export const DEFAULT_SUBSTAGES = {
-  seguimiento: [
-    { key: '1m', label: '1 mes' },
-    { key: '3m', label: '3 meses' },
-    { key: '6m', label: '+6 meses' },
+  contactado: LLAMADAS(['1call', 'WHTS']),
+  contactado_2: LLAMADAS(['WHTS', 'CALL']),
+  contactado_3: LLAMADAS(['WHTS', 'CALL']),
+  interesado: [
+    { key: 'sub', label: 'hot 1 día' }, { key: 'sub_2', label: '2 días' },
+    { key: 'sub_3', label: '3 días' }, { key: 'sub_4', label: '6 días' },
+  ],
+  won: [
+    { key: 'sub', label: 'full pay' }, { key: 'sub_2', label: 'sin cobrar' }, { key: 'sub_3', label: 'cobrado parcialmente' },
+  ],
+  onboarding: [{ key: 'sub', label: 'sin hacer' }, { key: 'sub_2', label: 'hecho' }],
+  lost: [
+    { key: 'sub', label: 'número mal' }, { key: 'sub_2', label: 'se enfrió' }, { key: 'sub_3', label: 'ya solucionado con otro' },
+    { key: 'sub_4', label: 'realmente no interesado' }, { key: 'sub_5', label: 'no contesta' },
   ],
 }
 

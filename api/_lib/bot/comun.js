@@ -9,6 +9,7 @@
 import { supabase } from '../../lib/supabase.js'
 import { fechaValida } from '../fechas.js'
 import { recorta } from '../esquema.js'
+import { DEFAULT_STAGES } from '../../../src/helm/perfilNuevo.js'
 
 // ── Texto ───────────────────────────────────────────────────────────────────
 
@@ -170,15 +171,9 @@ export function textoLibre(v, campo, { max = TOPE_TEXTO } = {}) {
 export { recorta }
 
 // ── Etapas del CRM (portado de src/helm/crm/pipeline.js) ────────────────────
-export const DEFAULT_STAGES = [
-  { key: 'lead', label: 'Lead' },
-  { key: 'contactado', label: 'Contactado' },
-  { key: 'cita', label: 'Cita agendada' },
-  { key: 'propuesta', label: 'Propuesta' },
-  { key: 'seguimiento', label: 'Seguimiento futuro' },
-  { key: 'ganado', label: 'Ganado' },
-  { key: 'perdido', label: 'Perdido' },
-]
+// Las del pipeline virtual (un perfil sin ninguna fila en crm_pipelines): las
+// mismas con las que nace un perfil en el panel, sin una segunda copia.
+export { DEFAULT_STAGES }
 
 // Formas de nombrar LA MISMA etapa: conviven pipelines con claves en inglés
 // ('won') y en español ('ganado').
