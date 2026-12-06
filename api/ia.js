@@ -136,7 +136,7 @@ export default async function handler(req, res) {
   // ── GET ?action=test ─────────────────────────────────────────────────────
   // Una llamada real al modelo que atiende ahora mismo a este perfil.
   if (req.method === 'GET' && action === 'test') {
-    return res.status(200).json(await llmHealth(clientId))
+    return res.status(200).json(await llmHealth(clientId, { forzar: req.query?.forzar === '1' }))
   }
 
   return res.status(405).json({ error: 'Method not allowed' })

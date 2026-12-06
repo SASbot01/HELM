@@ -48,6 +48,30 @@ function EstadoBotones({ value, onChange, disabled }) {
   )
 }
 
+// ¿Es una reunión interna o un hueco personal, no una llamada con un cliente?
+// La agenda de Google trae todo lo que tiene invitados o videollamada, y ahí
+// caían las reuniones de equipo y los eventos personales: 34 «agendadas» que
+// nadie iba a marcar. Se apartan (se pueden ver con un botón) si no están
+// enlazadas a un contacto y: el título lo dice, no hay invitados de fuera, o
+// todos los invitados son del equipo o del dominio de quien organiza.
+const RE_INTERNA = /\b(equipo|interna|interno|daily|stand ?up|sync|1:1|one on one|team|personal|m[eé]dico|dentista|gimnasio|gym|cumplea\w*|comida|cena|vacaciones|bloqueo|focus)\b/i
+const CORREO_GENERICO = /^(gmail|googlemail|hotmail|outlook|yahoo|icloud|live|me|proton|protonmail)\./
+function esInterna(c, emailsEquipo) {
+  if (c.contact_id || c.source === 'manual') return false
+  if (RE_INTERNA.test(c.title || '')) return true
+  const org = String(c.organizer_email || '').toLowerCase()
+  const dominio = org.split('@')[1] || ''
+  const invitados = (Array.isArray(c.attendees) ? c.attendees : [])
+    .map(a => String(a?.email || '').toLowerCase()).filter(e => e && e !== org && !emailsEquipo.has(e) && !e.endsWith('.calendar.google.com'))
+  if (!invitados.length) return true
+  return Boolean(dominio) && !CORREO_GENERICO.test(dominio) && invitados.every(e => e.endsWith('@' + dominio))
+}
+
+// Ya pasó (media hora después de acabar) y sigue «agendada»: nadie apuntó qué
+// pasó. Es lo que no dejaba cerrar el ciclo (34 agendadas, 0 hechas, 0 no-show).
+const sinResultado = (c, ahora) => estadoDe(c.status) === 'agendada' && !c.all_day
+  && new Date(c.ends_at || c.starts_at).getTime() + 30 * 60_000 < ahora
+
 // Cuántas llamadas se pintan dentro de la celda. El resto, tras "+N más".
 const MAX_EN_CELDA = 3
 
@@ -101,6 +125,8 @@ function Calendario({ clientId, onNavigate }) {
   const [addAt, setAddAt] = useState(null)     // fecha ISO del día para el alta manual
   const [dia, setDia] = useState(null)         // día abierto en el panel lateral
   const [fEstado, setFEstado] = useState('__all__')
+  const [verInternas, setVerInternas] = useState(false)
+  const [ahora] = useState(() => Date.now())
   const [google, setGoogle] = useState(null)   // estado de la conexión
   const [sync, setSync] = useState(null)       // resultado de la última sincronización
   const [syncing, setSyncing] = useState(false)
@@ -162,9 +188,44 @@ function Calendario({ clientId, onNavigate }) {
     return () => { vivo = false }
   }, [clientId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Los correos del equipo: una reunión solo con ellos es interna.
+  const emailsEquipo = useMemo(
+    () => new Set((people || []).map(p => String(p.email || '').trim().toLowerCase()).filter(Boolean)),
+    [people],
+  )
+  const internas = useMemo(() => new Set((items || []).filter(c => esInterna(c, emailsEquipo)).map(c => c.id)), [items, emailsEquipo])
+
+  // Enlace con el CRM: una llamada de Google sin ficha se une sola al contacto
+  // cuyo correo está entre los invitados. Se guarda (la sincronización no lo
+  // pisa) y así la cita sale en la ficha del lead y en sus vistas.
+  useEffect(() => {
+    if (!items?.length || !contacts.length) return
+    const porEmail = new Map(contacts.filter(c => c.email).map(c => [String(c.email).trim().toLowerCase(), c.id]))
+    const enlaces = []
+    for (const c of items) {
+      if (c.contact_id) continue
+      const id = (Array.isArray(c.attendees) ? c.attendees : [])
+        .map(a => porEmail.get(String(a?.email || '').trim().toLowerCase())).find(Boolean)
+      if (id) enlaces.push([c.id, id])
+    }
+    if (!enlaces.length) return
+    let vivo = true
+    Promise.all(enlaces.map(([callId, contactId]) => supabase.from('helm_calls')
+      .update({ contact_id: contactId, updated_at: new Date().toISOString() }).eq('id', callId)
+      .then(({ error: e }) => (e ? null : [callId, contactId]))))
+      .then(hechos => {
+        if (!vivo) return
+        const m = new Map(hechos.filter(Boolean))
+        if (m.size) setItems(cs => cs.map(c => (m.has(c.id) ? { ...c, contact_id: m.get(c.id) } : c)))
+      })
+    return () => { vivo = false }
+  }, [items, contacts])
+
   const visibles = useMemo(
-    () => (items || []).filter(c => fEstado === '__all__' || estadoDe(c.status) === fEstado),
-    [items, fEstado],
+    () => (items || []).filter(c => (verInternas || !internas.has(c.id))
+      && (fEstado === '__all__'
+        || (fEstado === 'sin_resultado' ? sinResultado(c, ahora) : estadoDe(c.status) === fEstado))),
+    [items, fEstado, verInternas, internas, ahora],
   )
 
   const byDay = useMemo(() => {
@@ -175,9 +236,14 @@ function Calendario({ clientId, onNavigate }) {
 
   const resumen = useMemo(() => {
     const acc = Object.fromEntries(ESTADOS.map(e => [e.key, 0]))
-    for (const c of (items || [])) acc[estadoDe(c.status)]++
+    acc.sin_resultado = 0
+    for (const c of (items || [])) {
+      if (!verInternas && internas.has(c.id)) continue
+      acc[estadoDe(c.status)]++
+      if (sinResultado(c, ahora)) acc.sin_resultado++
+    }
     return acc
-  }, [items])
+  }, [items, internas, verInternas, ahora])
 
   const cells = useMemo(() => {
     const firstDow = (new Date(cursor.getFullYear(), cursor.getMonth(), 1).getDay() + 6) % 7
@@ -232,6 +298,22 @@ function Calendario({ clientId, onNavigate }) {
                 {e.label} <b>{resumen[e.key] || 0}</b>
               </button>
             ))}
+            <button
+              className={'helm-chip amber' + (fEstado === 'sin_resultado' ? ' active' : '')}
+              onClick={() => setFEstado('sin_resultado')}
+              title="Ya pasaron y nadie marcó si fue hecha, no-show o cancelada"
+            >
+              Sin resultado <b>{resumen.sin_resultado || 0}</b>
+            </button>
+            {internas.size > 0 && (
+              <button
+                className={'helm-chip' + (verInternas ? ' active' : '')}
+                onClick={() => setVerInternas(v => !v)}
+                title="Reuniones de equipo y eventos personales de la agenda: no son llamadas con clientes"
+              >
+                {verInternas ? 'Ocultar' : 'Ver'} internas <b>{internas.size}</b>
+              </button>
+            )}
           </div>
           {google?.linked && (
             <button className="helm-btn" onClick={() => sincronizar(false)} disabled={syncing}>
@@ -267,6 +349,17 @@ function Calendario({ clientId, onNavigate }) {
       )}
       {error && <div className="helm-formerror" style={{ marginBottom: 14 }}>{error}</div>}
 
+      {resumen.sin_resultado > 0 && fEstado !== 'sin_resultado' && (
+        <div className="helm-settings-warn" style={{ marginBottom: 14 }}>
+          <AlertTriangle size={15} />
+          <span>
+            {resumen.sin_resultado === 1 ? 'Una llamada ya pasó' : `${resumen.sin_resultado} llamadas ya pasaron`} y nadie
+            apuntó qué pasó. Márcalas como hechas, no-show o canceladas para que cuenten en el equipo{' '}
+            — <button className="helm-linkbtn" onClick={() => setFEstado('sin_resultado')}>verlas</button>.
+          </span>
+        </div>
+      )}
+
       {items == null ? <Empty>Cargando…</Empty> : (
         <div className="helm-cal-grid">
           {DOW.map(d => <div key={d} className="helm-cal-dow">{d}</div>)}
@@ -291,7 +384,7 @@ function Calendario({ clientId, onNavigate }) {
                   {list.slice(0, caben).map(c => (
                     <button
                       key={c.id}
-                      className={'helm-cal-item ' + estadoDe(c.status)}
+                      className={'helm-cal-item ' + estadoDe(c.status) + (sinResultado(c, ahora) ? ' sin-resultado' : '')}
                       onClick={() => setActive(c)}
                       title={`${horaDe(c)} ${c.title} · ${estadoLabel(c.status)}`}
                     >

@@ -72,6 +72,15 @@ const cliente = (apiKey) => new Anthropic({ apiKey, timeout: TIMEOUT_MS, maxRetr
 function traducirError(err) {
   const status = err?.status || err?.statusCode
   const detalle = err?.error?.error?.message || err?.message || 'error desconocido'
+  // Sin saldo: Anthropic lo dice con un 400 («Your credit balance is too low»).
+  // Es lo que más pasa y lo que menos se entendía: va con su propio aviso y
+  // un 402, para que quien pregunte sepa que es dinero, no una clave rota.
+  if (/credit balance is too low|insufficient.?credit|billing/i.test(String(detalle))) {
+    const e = new Error('La cuenta de Anthropic se ha quedado sin saldo. Recárgala en console.anthropic.com (Plans & Billing) o pon la clave de Claude de tu agencia en Ajustes › IA.')
+    e.statusCode = 402
+    e.sinSaldo = true
+    return e
+  }
   const msg =
     status === 401 ? 'La clave de Anthropic no es válida o fue revocada.'
     : status === 403 ? 'Esa clave no tiene acceso a este modelo.'
@@ -94,6 +103,24 @@ export async function verificarClave(apiKey, model = MODELO_POR_DEFECTO) {
   try {
     const m = await cliente(apiKey).models.retrieve(model)
     return { model: m.id, displayName: m.display_name || m.id }
+  } catch (err) {
+    throw traducirError(err)
+  }
+}
+
+/**
+ * ¿Se puede HABLAR con Claude con esta clave? Una llamada de verdad de un solo
+ * token. verificarClave (el catálogo de modelos) responde bien aunque la cuenta
+ * no tenga saldo: por eso Ajustes decía «Operativa» mientras el Radar fallaba
+ * con «Your credit balance is too low». Esto cuesta una fracción de céntimo;
+ * quien lo llame, que lo guarde un rato (ver llmHealth en ./llm.js).
+ */
+export async function probarClave(apiKey, model = MODELO_POR_DEFECTO) {
+  try {
+    await new Anthropic({ apiKey, timeout: 20_000, maxRetries: 0 }).messages.create({
+      model, max_tokens: 1, messages: [{ role: 'user', content: 'ok' }],
+    })
+    return { ok: true }
   } catch (err) {
     throw traducirError(err)
   }

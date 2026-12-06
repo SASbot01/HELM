@@ -316,8 +316,11 @@ function ComoCobrarAPlazos() {
   )
 }
 
-function NuevaVentaModal({ contacts, services, people, onClose, onSave }) {
-  const [form, setForm] = useState(EMPTY)
+// La usa también el CRM: al mover un lead a una etapa ganada sin venta se abre
+// con el contacto, el importe y el closer/setter del lead ya puestos (`inicial`)
+// y una nota arriba (`aviso`).
+export function NuevaVentaModal({ contacts, services, people, onClose, onSave, inicial, aviso }) {
+  const [form, setForm] = useState(() => ({ ...EMPTY, date: todayISO(), ...(inicial || {}) }))
   const [touched, setTouched] = useState(false)
   const [saving, setSaving] = useState(false)
   const [comoCobrar, setComoCobrar] = useState(false)
@@ -435,6 +438,7 @@ function NuevaVentaModal({ contacts, services, people, onClose, onSave }) {
   return (
     <Modal title="Registrar venta" onClose={onClose} wide>
       <form onSubmit={submit} noValidate>
+        {aviso && <p className="helm-settings-lead crm-venta-aviso">{aviso}</p>}
         <div className="helm-form-2">
           <Field label="Fecha de la venta *" error={shown.date}>
             <Input type="date" value={form.date} onChange={e => set('date', e.target.value)} max={todayISO()} />

@@ -46,6 +46,14 @@ export const PERDIDO = { key: 'perdido', label: 'Perdido', re: /descart|perdid|l
 const FASE_POST = FASES.find(f => f.key === 'postventa')
 const ORDEN = Object.fromEntries(FASES.map((f, i) => [f.key, i]))
 
+/**
+ * La fase de un movimiento. El servidor (api/comercial.js) ya la calcula con
+ * lo que SIGNIFICA cada etapa en su pipeline (src/helm/crm/fases.js): eso
+ * acierta con claves genéricas como «nueva_etapa_11» = INTERESADOS. Solo si no
+ * viene (datos viejos, o una etapa que ya no existe) se adivina por la clave.
+ */
+export const faseMov = (m) => (m && m.fase !== undefined ? m.fase : faseDe(m?.a))
+
 /** La fase común de una clave de etapa (o null si no se reconoce). */
 export function faseDe(stage) {
   const k = String(stage || '').toLowerCase()
@@ -58,12 +66,12 @@ export function faseDe(stage) {
 }
 
 export const TIPOS_ACTIVIDAD = [
-  { key: 'call', label: 'Llamada' },
-  { key: 'note', label: 'Nota' },
-  { key: 'whatsapp', label: 'WhatsApp' },
-  { key: 'email', label: 'Email' },
-  { key: 'meeting', label: 'Reunión' },
-  { key: 'task', label: 'Tarea' },
+  { key: 'call', label: 'Llamada', plural: 'Llamadas' },
+  { key: 'note', label: 'Nota', plural: 'Notas' },
+  { key: 'whatsapp', label: 'WhatsApp', plural: 'WhatsApp' },
+  { key: 'email', label: 'Email', plural: 'Emails' },
+  { key: 'meeting', label: 'Reunión', plural: 'Reuniones' },
+  { key: 'task', label: 'Tarea', plural: 'Tareas' },
 ]
 export const tipoLabel = (k) => TIPOS_ACTIVIDAD.find(t => t.key === k)?.label || k || '—'
 
@@ -102,7 +110,7 @@ export function filtrar(datos, filtros = {}) {
   const movimientos = (datos?.movimientos || []).filter(m =>
     okPersona(m) && okPipe(m) && okDia(m)
     && (!tipo || tipo === 'etapa')
-    && (!fase || faseDe(m.a) === fase))
+    && (!fase || faseMov(m) === fase))
   const actividades = (datos?.actividades || []).filter(a =>
     okPersona(a) && okPipe(a) && okDia(a)
     && (!tipo || tipo === a.type) && !fase)
@@ -129,7 +137,7 @@ function acumulador() {
 
 function sumar(acc, { movimientos, actividades, partes, ventas }) {
   for (const m of movimientos) {
-    const f = faseDe(m.a)
+    const f = faseMov(m)
     acc.movimientos += 1
     if (m.dia) acc.dias.add(m.dia)
     if (!acc.ultimo || m.at > acc.ultimo) acc.ultimo = m.at
@@ -137,7 +145,7 @@ function sumar(acc, { movimientos, actividades, partes, ventas }) {
     if (m.contact_id) acc.contactos.add(m.contact_id)
     if (f && acc.fases[f]) acc.fases[f].add(m.contact_id || m.id)
     if (f === 'venta') acc.importeCrm += Number(m.amount) || 0
-    if (f && f !== 'perdido' && m.contact_id) {
+    if (f && f !== 'perdido' && ORDEN[f] != null && m.contact_id) {
       const prev = acc.alcanzado.get(m.contact_id)
       if (prev == null || ORDEN[f] > prev) acc.alcanzado.set(m.contact_id, ORDEN[f])
     }
@@ -269,7 +277,7 @@ export function calorEquipo(datos, filtros = {}) {
     if (!celdas.has(k)) celdas.set(k, new Set())
     if (cid) celdas.get(k).add(cid)
   }
-  for (const m of f.movimientos) if (!(faseDe(m.a) === 'entrada' && !m.de)) toca(m.person_id, m.dia, m.contact_id)
+  for (const m of f.movimientos) if (!(faseMov(m) === 'entrada' && !m.de)) toca(m.person_id, m.dia, m.contact_id)
   for (const a of f.actividades) toca(a.person_id, a.dia, a.contact_id)
   const filas = comerciales(datos).filter(c => !filtros.persona || c.id === filtros.persona).map(c => ({
     ...c, dias: dias.map(d => celdas.get(`${c.id}|${d}`)?.size || 0),
@@ -285,7 +293,7 @@ export function detalle(datos, filtros = {}) {
     ...f.movimientos.map(m => ({
       id: 'm' + m.id, at: m.at, dia: m.dia, person_id: m.person_id, person_name: m.person_name,
       contact_id: m.contact_id, contact_name: m.contact_name, pipeline_id: m.pipeline_id,
-      clase: 'etapa', de: m.de, a: m.a, fase: faseDe(m.a), amount: m.amount, origen: m.origen,
+      clase: 'etapa', de: m.de, a: m.a, fase: faseMov(m), amount: m.amount, origen: m.origen, atribuida: m.atribuida,
     })),
     ...f.actividades.map(a => ({
       id: 'a' + a.id, at: a.at, dia: a.dia, person_id: a.person_id, person_name: a.person_name,
@@ -308,6 +316,13 @@ export function embudoActual(datos, { pipeline = '', persona = '' } = {}) {
   for (const p of datos?.pipelines || []) {
     if (pipeline && p.id !== pipeline) continue
     if (persona && (persona === SIN ? p.dueno?.id : p.dueno?.id !== persona)) continue
+    // Si el servidor ya trae el embudo por FASE (con el significado de cada
+    // etapa), se usa ese; si no, se adivina por la clave.
+    const porFase = datos?.embudoFases?.[p.id]
+    if (porFase) {
+      for (const [fase, n] of Object.entries(porFase)) cuenta[cuenta[fase] != null ? fase : 'otra'] += n
+      continue
+    }
     for (const [stage, n] of Object.entries(datos?.embudo?.[p.id] || {})) {
       cuenta[faseDe(stage) || 'otra'] += n
     }

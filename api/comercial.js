@@ -20,6 +20,9 @@
 import { supabase } from './lib/supabase.js'
 import { applyCors, rateLimit, getClientIp } from './_lib/auth.js'
 import { requireProfileAccess, mandaEnPerfil } from './_lib/access.js'
+// Qué SIGNIFICA cada etapa (la misma regla que el panel): así «INTERESADOS»
+// con la clave «nueva_etapa_11» cuenta como interesado.
+import { mapaEtapas } from '../src/helm/crm/fases.js'
 
 const RE_FECHA = /^\d{4}-\d{2}-\d{2}$/
 const MAX_DIAS = 400
@@ -114,7 +117,7 @@ export default async function handler(req, res) {
 
     // ── Contactos (para atribuir y para el embudo) ────────────────────────
     const contactos = await todas(() => supabase.from('crm_contacts')
-      .select('id, name, pipeline_id, status, deal_value, created_at')
+      .select('id, name, pipeline_id, status, deal_value, created_at, assigned_to, assigned_cold_caller, assigned_setter, assigned_closer')
       .eq('client_id', clientId).order('id'))
     const contactoPorId = new Map(contactos.map(c => [c.id, c]))
     const duenoDeContacto = (contactId) => {
@@ -122,13 +125,39 @@ export default async function handler(req, res) {
       if (!c) return null
       return duenoPipe.get(c.pipeline_id || pipeDefecto) || null
     }
+    // Quien lleva el lead (caller, setter, closer o responsable), si es del
+    // equipo. Es a quien se atribuye lo que no dice quién lo hizo en un
+    // pipeline que no es de nadie (antes salía «Sin comercial»).
+    const genteDeContacto = (contactId) => {
+      const c = contactoPorId.get(contactId)
+      if (!c) return null
+      for (const n of [c.assigned_cold_caller, c.assigned_setter, c.assigned_closer, c.assigned_to]) {
+        const p = porNombre.get(normNombre(n))
+        if (p) return { id: p.id, name: p.name }
+      }
+      return null
+    }
+
+    // El significado de las etapas de cada pipeline.
+    const etapasDe = new Map((pipes || []).map(p => [p.id, mapaEtapas(Array.isArray(p.stages) ? p.stages : [])]))
+    const faseEn = (pipelineId, stage) => {
+      const m = etapasDe.get(pipelineId || pipeDefecto)
+      if (!m || !m.has(stage)) return undefined   // el panel lo adivinará por la clave
+      return m.get(stage).fase
+    }
 
     const embudo = {}
+    const embudoFases = {}
     for (const c of contactos) {
       const pid = c.pipeline_id || pipeDefecto || 'sin'
       embudo[pid] = embudo[pid] || {}
       const k = c.status || ''
       embudo[pid][k] = (embudo[pid][k] || 0) + 1
+      const f = faseEn(c.pipeline_id, k)
+      if (f !== undefined) {
+        embudoFases[pid] = embudoFases[pid] || {}
+        embudoFases[pid][f || 'otra'] = (embudoFases[pid][f || 'otra'] || 0) + 1
+      }
     }
 
     // ── Movimientos de etapa ──────────────────────────────────────────────
@@ -162,6 +191,14 @@ export default async function handler(req, res) {
       movimientos = filas.map(m => ({ ...m, dia: diaMadrid(m.at), amount: Number(m.amount) || 0 }))
         .filter(m => enRango(m.dia))
     }
+    // Cada movimiento con su fase real y, si no tiene comercial, el de quien
+    // lleva el lead.
+    movimientos = movimientos.map(m => {
+      const fase = faseEn(m.pipeline_id || contactoPorId.get(m.contact_id)?.pipeline_id, m.a)
+      if (m.person_id) return { ...m, fase }
+      const g = genteDeContacto(m.contact_id)
+      return g ? { ...m, fase, person_id: g.id, person_name: g.name, atribuida: 'responsable' } : { ...m, fase }
+    })
 
     // ── Actividades (notas, llamadas…) ────────────────────────────────────
     const acts = await todas(() => supabase.from('crm_activities')
@@ -181,6 +218,10 @@ export default async function handler(req, res) {
       if (!person_id) {
         const d = duenoDeContacto(a.contact_id)
         if (d) { person_id = d.id; person_name = d.name; atribuida = 'pipeline' }
+      }
+      if (!person_id) {
+        const g = genteDeContacto(a.contact_id)
+        if (g) { person_id = g.id; person_name = g.name; atribuida = 'responsable' }
       }
       const c = contactoPorId.get(a.contact_id)
       actividades.push({
@@ -209,7 +250,7 @@ export default async function handler(req, res) {
       .eq('client_id', clientId).gte('date', desde).lte('date', hasta)
     if (eVe) throw eVe
     const ventas = (ventasRaw || []).map(v => {
-      const p = porNombre.get(normNombre(v.closer)) || duenoDeContacto(v.contact_id)
+      const p = porNombre.get(normNombre(v.closer)) || duenoDeContacto(v.contact_id) || genteDeContacto(v.contact_id)
       return { ...v, dia: v.date, person_id: p?.id || null, person_name: p?.name || v.closer || '' }
     })
 
@@ -217,7 +258,7 @@ export default async function handler(req, res) {
       desde, hasta, fuente,
       equipo: (equipo || []).map(p => ({ id: p.id, name: p.name, role: p.role, active: p.active })),
       pipelines: (pipes || []).map(p => ({ id: p.id, name: p.name, stages: p.stages, dueno: duenoPipe.get(p.id) })),
-      movimientos, actividades, partes, ventas, embudo,
+      movimientos, actividades, partes, ventas, embudo, embudoFases,
     })
   } catch (err) {
     const status = err.statusCode || 500

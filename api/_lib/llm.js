@@ -16,7 +16,7 @@
 //
 // Para cambiar de modelo local: `ollama pull <modelo>` y ajustar HELM_LLM_MODEL.
 import { supabase } from '../lib/supabase.js'
-import { claudeTurno, getIaConfig, verificarClave, MODELO_POR_DEFECTO, MODELOS_CLAUDE } from './anthropic.js'
+import { claudeTurno, getIaConfig, verificarClave, probarClave, MODELO_POR_DEFECTO, MODELOS_CLAUDE } from './anthropic.js'
 import { pagaConCreditos, iaDeLaCasa, claveHelm } from './creditos.js'
 import { blindarEntrada } from './blindaje.js'
 
@@ -50,21 +50,33 @@ export function olvidarProveedor(clientId) {
 }
 
 // ¿Funciona la clave genérica de HELM? La agencia de la casa solo pasa a Claude
-// con ella si vale: con una clave revocada se queda en el modelo local en vez de
-// fallar en cada respuesta. Se mira (gratis, models.retrieve) cada 10 minutos.
-let claveViva = { ok: false, exp: 0, clave: '' }
+// con ella si vale Y tiene saldo: con una clave revocada o sin crédito se queda
+// en el modelo local en vez de fallar en cada respuesta. Se prueba con una
+// llamada de un token (probarClave) cada 10 minutos: el catálogo de modelos
+// contestaba bien aunque la cuenta estuviera a cero.
+let claveViva = { ok: false, exp: 0, clave: '', error: '' }
 async function claveHelmViva() {
   const clave = claveHelm()
   if (!clave) return false
   if (claveViva.clave === clave && claveViva.exp > Date.now()) return claveViva.ok
   let ok = false
-  try { await verificarClave(clave); ok = true } catch (e) {
-    ok = e?.statusCode !== 401 && e?.statusCode !== 403   // un corte de red no es una clave mala
-    if (!ok) console.warn('[llm] la clave de HELM no vale: la agencia de la casa sigue con el modelo local')
+  let error = ''
+  try { await probarClave(clave); ok = true } catch (e) {
+    // Un corte de red no es una clave mala; sin saldo o revocada, sí.
+    ok = ![401, 402, 403].includes(e?.statusCode)
+    error = e?.message || ''
+    if (!ok) console.warn(`[llm] la clave de HELM no vale ahora (${error}): la agencia de la casa sigue con el modelo local`)
   }
-  claveViva = { ok, exp: Date.now() + 10 * 60_000, clave }
+  claveViva = { ok, exp: Date.now() + 10 * 60_000, clave, error }
   return ok
 }
+
+/** Por qué no vale la clave de HELM ahora mismo ('' si vale o no se sabe). */
+export const motivoClaveHelm = () => (claveViva.ok ? '' : claveViva.error)
+
+// La prueba de salud de cada clave se guarda 10 minutos: abrir Ajustes no
+// puede costar una llamada cada vez. «Comprobar ahora» la fuerza.
+const saludCache = new Map()
 
 /**
  * @returns {Promise<{tipo: 'claude'|'local', apiKey?: string, model: string}>}
@@ -104,21 +116,29 @@ export async function proveedorDe(clientId) {
  * valiendo; sin clave, que Ollama está arriba y tiene el modelo descargado.
  * @returns {Promise<{ok: boolean, proveedor: string, model: string, models?: string[], error?: string}>}
  */
-export async function llmHealth(clientId) {
+export async function llmHealth(clientId, { forzar = false } = {}) {
+  if (forzar) { olvidarProveedor(clientId); claveViva.exp = 0; saludCache.clear() }
   const prov = await proveedorDe(clientId)
   if (prov.tipo === 'claude') {
     const etiqueta = MODELOS_CLAUDE.find(m => m.id === prov.model)?.label || prov.model
-    // Se comprueba contra el catálogo de modelos, no generando texto: valida
-    // clave y acceso al modelo —lo que de verdad se rompe— sin gastar tokens
-    // ni arriesgarse al tope de tiempo de la función al abrir Ajustes.
+    // Una llamada de verdad de un token (probarClave): es lo único que
+    // detecta una cuenta sin saldo. Se guarda 10 minutos por clave y modelo.
+    const k = `${prov.apiKey.slice(-12)}:${prov.model}`
+    const guardada = saludCache.get(k)
+    if (guardada && guardada.exp > Date.now()) return guardada.valor
+    let valor
     try {
-      await verificarClave(prov.apiKey, prov.model)
-      return { ok: true, proveedor: 'claude', model: prov.model, label: etiqueta }
+      await probarClave(prov.apiKey, prov.model)
+      valor = { ok: true, proveedor: 'claude', model: prov.model, label: etiqueta, comprobado: new Date().toISOString() }
     } catch (err) {
-      return { ok: false, proveedor: 'claude', model: prov.model, label: etiqueta, error: err.message }
+      valor = { ok: false, proveedor: 'claude', model: prov.model, label: etiqueta, error: err.message, sinSaldo: Boolean(err.sinSaldo), comprobado: new Date().toISOString() }
     }
+    saludCache.set(k, { valor, exp: Date.now() + 10 * 60_000 })
+    return valor
   }
-  return { ...(await ollamaHealth()), proveedor: 'local', url: OLLAMA_URL, ctx: NUM_CTX }
+  // En el modelo local: si es porque la clave de HELM no vale, se dice.
+  const motivo = motivoClaveHelm()
+  return { ...(await ollamaHealth()), proveedor: 'local', url: OLLAMA_URL, ctx: NUM_CTX, ...(motivo ? { motivoHelm: motivo } : {}) }
 }
 
 /**

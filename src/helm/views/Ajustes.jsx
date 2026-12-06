@@ -2,6 +2,7 @@
 // (Stripe y futuras conexiones) e IA (modelo local o Claude, por perfil). Se
 // irán añadiendo más pestañas.
 import { useEffect, useRef, useState } from 'react'
+import { CuentasRedes } from './Redes'
 import {
   Check, Copy, Link2, RefreshCw, Unlink, Cpu, AlertTriangle, Palette, ShieldCheck,
   ShoppingCart, CalendarDays, Folder, FileText, ChevronRight, Search,
@@ -1588,6 +1589,24 @@ function IaCard({ clientId }) {
     .catch(err => { setError(err.message); setStatus({ failed: true }) })
   useEffect(() => { load() }, [clientId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // «Comprobar ahora»: una llamada de verdad a la IA (no solo mirar la clave),
+  // que es lo que detecta una cuenta sin saldo.
+  const [comprobando, setComprobando] = useState(false)
+  async function comprobar() {
+    setComprobando(true)
+    try { setHealth(await iaApi.test(clientId, true)); await iaApi.status(clientId).then(setStatus) }
+    catch (err) { setHealth({ ok: false, error: err.message }) }
+    setComprobando(false)
+  }
+  const probar = (
+    <button type="button" className="helm-btn sm" onClick={comprobar} disabled={comprobando}>
+      {comprobando ? 'Comprobando…' : 'Comprobar ahora'}
+    </button>
+  )
+  const cuando = health?.comprobado
+    ? ` · comprobado ${new Date(health.comprobado).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`
+    : ''
+
   async function enlazar(e) {
     e.preventDefault()
     setBusy(true); setError(null); setMsg(null)
@@ -1642,10 +1661,15 @@ function IaCard({ clientId }) {
             <div>
               <b>{status.casaEnClaude ? <Sparkles size={14} /> : <Cpu size={14} />} {etiqueta}</b>
               <small>{status.casaEnClaude
-                ? 'Claude, incluido con HELM · no hace falta poner ninguna clave'
-                : 'La clave de HELM no funciona ahora mismo: este perfil sigue con el modelo local hasta que la plataforma la cambie'}</small>
+                ? `Claude, incluido con HELM · no hace falta poner ninguna clave${cuando}`
+                : `La clave de HELM no funciona ahora mismo: este perfil sigue con el modelo local${cuando}`}</small>
             </div>
+            <div className="helm-settings-actions">{probar}</div>
           </div>
+          {/* El motivo real (sin saldo, clave revocada…), comprobado con una
+              llamada de verdad: antes decía «Operativa» con la cuenta a cero. */}
+          {health && !health.ok && health.error && <div className="helm-formerror">{health.error}</div>}
+          {health?.motivoHelm && <div className="helm-formerror">{health.motivoHelm}</div>}
         </div>
       </Panel>
     )
@@ -1726,6 +1750,11 @@ function IaCard({ clientId }) {
         )}
 
         {health && !health.ok && <div className="helm-formerror">{health.error}</div>}
+        {health?.motivoHelm && <div className="helm-formerror">{health.motivoHelm}</div>}
+        <div className="helm-settings-actions" style={{ marginTop: 8 }}>
+          {probar}
+          {cuando && <small className="helm-settings-note">{cuando.replace(' · ', '')}</small>}
+        </div>
         {health?.models?.length > 1 && (
           <small className="helm-settings-note">Modelos descargados: {health.models.join(', ')}</small>
         )}
@@ -1944,11 +1973,16 @@ function ConectorClaudeCard({ clientId, nombre }) {
   )
 }
 
+// Ordenado por lo que se viene a hacer (6-dic-2026): conectar las redes,
+// Google y Drive, poner la clave de Claude; luego cobros y lo demás.
 const AJUSTES_TABS = [
-  { key: 'integraciones', label: 'Integraciones', icon: <Link2 size={15} /> },
+  { key: 'redes', label: 'Redes sociales', icon: <Link2 size={15} /> },
+  { key: 'google', label: 'Google y Drive', icon: <Link2 size={15} /> },
+  { key: 'ia', label: 'IA · Claude', icon: <Cpu size={15} /> },
+  { key: 'cobros', label: 'Cobros', icon: <Link2 size={15} /> },
+  { key: 'integraciones', label: 'Otras conexiones', icon: <Link2 size={15} /> },
   { key: 'marca', label: 'Marca', icon: <ImageIcon size={15} /> },
   { key: 'permisos', label: 'Permisos', icon: <ShieldCheck size={15} /> },
-  { key: 'ia', label: 'IA', icon: <Cpu size={15} /> },
 ]
 
 const esSuperadmin = () => { try { return Boolean(localStorage.getItem('bw_superadmin')) } catch { return false } }
@@ -1956,32 +1990,46 @@ const esSuperadmin = () => { try { return Boolean(localStorage.getItem('bw_super
 export default function Ajustes({ clientId, client, onClientUpdate }) {
   // Volver del consentimiento de Google aterriza en Ajustes → Integraciones,
   // que es donde está la tarjeta que cuenta cómo ha ido.
-  const [tab, setTab] = useState('integraciones')
+  // Se entra por Redes sociales, salvo al volver de un permiso: Google cae en
+  // «Google y Drive» (que es donde está su tarjeta) e Instagram en Redes.
+  const [tab, setTab] = useState(() => {
+    const q = new URLSearchParams(window.location.search)
+    return q.get('google') ? 'google' : 'redes'
+  })
   return (
     <div className="helm-settings">
       <Tabs tabs={AJUSTES_TABS} value={tab} onChange={setTab} />
-      {tab === 'integraciones' ? (
+      {tab === 'redes' ? (
         <div className="helm-grid" style={{ gap: 20 }}>
-          {esSuperadmin() && <ConectorClaudeCard clientId={clientId} nombre={client?.name} />}
-          <GoogleCard clientId={clientId} />
           <InstagramCard clientId={clientId} />
+          <CuentasRedes clientId={clientId} />
+        </div>
+      ) : tab === 'google' ? (
+        <div className="helm-grid" style={{ gap: 20 }}>
+          <GoogleCard clientId={clientId} />
+          <DriveCard clientId={clientId} />
+        </div>
+      ) : tab === 'ia' ? (
+        <div className="helm-grid" style={{ gap: 20 }}>
+          <IaCard clientId={clientId} />
+          {esSuperadmin() && <ConectorClaudeCard clientId={clientId} nombre={client?.name} />}
+        </div>
+      ) : tab === 'cobros' ? (
+        <div className="helm-grid" style={{ gap: 20 }}>
+          <StripeCard clientId={clientId} />
+          <WooCard clientId={clientId} />
+        </div>
+      ) : tab === 'integraciones' ? (
+        <div className="helm-grid" style={{ gap: 20 }}>
           <CalendlyCard clientId={clientId} />
           <FathomCard clientId={clientId} />
           <TelegramCard clientId={clientId} />
           {/* Solo en el perfil de la casa y para superadmins; el servidor decide (403 = no se pinta). */}
           {client?.slug === 'silvestre' && esSuperadmin() && <WhatsappAvisosCard clientId={clientId} />}
-          <DriveCard clientId={clientId} />
-          <StripeCard clientId={clientId} />
-          <WooCard clientId={clientId} />
         </div>
       )
         : tab === 'marca' ? <MarcaCard clientId={clientId} client={client} onClientUpdate={onClientUpdate} />
-        : tab === 'permisos' ? <PermisosCard clientId={clientId} />
-        : (
-          <div className="helm-grid" style={{ gap: 20 }}>
-            <IaCard clientId={clientId} />
-          </div>
-        )}
+        : <PermisosCard clientId={clientId} />}
     </div>
   )
 }

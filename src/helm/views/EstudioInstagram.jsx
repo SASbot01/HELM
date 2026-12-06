@@ -35,9 +35,11 @@ export default function EstudioInstagram({ clientId, client, onVolver }) {
     <div className="ag embebido eig-root">
       <header className="ag-top dentro">
         <div>
-          <button type="button" className="ag-volver" onClick={onVolver}>
-            <ArrowLeft size={14} strokeWidth={2.2} /> Agentes
-          </button>
+          {onVolver && (
+            <button type="button" className="ag-volver" onClick={onVolver}>
+              <ArrowLeft size={14} strokeWidth={2.2} /> Agentes
+            </button>
+          )}
           <h1>Estudio de Instagram</h1>
           <p>
             Mide el contenido de {client?.name || 'este perfil'} antes de publicar. «Mi Instagram» analiza solo

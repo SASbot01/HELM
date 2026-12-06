@@ -252,7 +252,9 @@ export const SECCIONES_FIJAS = ['ajustes', 'secciones']
 //
 // Las normales se apagan si molestan; estas se encienden si hacen falta.
 export const SECCIONES_SECTOR = ['fiscal', 'noticias']
-export const SECCIONES_MODULO = ['tareas', 'actividad', 'biblioteca', 'formularios', 'prospeccion', 'equipos-ia']
+// Tareas y Biblioteca dejaron de ser módulos el 6-dic-2026: van en el menú
+// de todos (Clientes y equipo, y debajo de Contenido) y se apagan si estorban.
+export const SECCIONES_MODULO = ['actividad', 'formularios', 'prospeccion', 'equipos-ia']
 const OPT_IN = new Set([...SECCIONES_SECTOR, ...SECCIONES_MODULO])
 
 /** ¿Esta sección nace apagada? Lo necesita el interruptor, que va al revés. */

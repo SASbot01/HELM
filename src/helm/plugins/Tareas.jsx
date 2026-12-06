@@ -973,7 +973,13 @@ function CamposTarea({ f, set, people, contacts, services, sinPrivacidad }) {
 }
 
 function TaskModal({ people, contacts, services, colaboradores, sinMigracion, onClose, onSave }) {
-  const [f, setF] = useState(NEW)
+  // Nace asignada a quien la crea (si es del equipo): una tarea sin
+  // responsable no la hace nadie. En el informe del 1-dic todas las tareas
+  // revisadas salían «Sin fecha» y con «?» de responsable.
+  const [f, setF] = useState(() => {
+    const yo = sesionHelm().helmTeamId
+    return { ...NEW, assignee_helm_id: yo && people.some(p => p.id === yo) ? yo : NEW.assignee_helm_id }
+  })
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -987,7 +993,12 @@ function TaskModal({ people, contacts, services, colaboradores, sinMigracion, on
   if (!fuera && f.visibility === 'privada' && !f.assignee_helm_id) {
     errores.visibility = 'Una tarea privada necesita responsable'
   }
-  const ok = !errores.title && !errores.visibility   // una fecha pasada avisa pero no bloquea
+  // Con equipo dado de alta, el responsable es obligatorio; la fecha, no,
+  // pero se avisa: sin fecha no sale en «Hoy» ni en el calendario.
+  const conEquipo = people.some(p => p.active !== false)
+  if (!fuera && conEquipo && !f.assignee_helm_id) errores.responsable = 'Elige quién la hace'
+  const avisoFecha = !fuera && !f.due_date ? 'Sin fecha no sale en el calendario ni en «Hoy». Ponle una si puedes.' : null
+  const ok = !errores.title && !errores.visibility && !errores.responsable   // una fecha pasada avisa pero no bloquea
   const shown = touched ? errores : {}
 
   async function submit(e) {
@@ -1043,6 +1054,8 @@ function TaskModal({ people, contacts, services, colaboradores, sinMigracion, on
 
         {shown.due_date && <FormNote tone="warn">{shown.due_date}</FormNote>}
         {shown.visibility && <FormNote>{shown.visibility}</FormNote>}
+        {shown.responsable && <FormNote>{shown.responsable}: una tarea sin responsable no la hace nadie.</FormNote>}
+        {touched && avisoFecha && <FormNote tone="warn">{avisoFecha}</FormNote>}
         <FormNote>{error}</FormNote>
         <div className="helm-modal-actions">
           <button type="button" className="helm-btn" onClick={onClose}>Cancelar</button>

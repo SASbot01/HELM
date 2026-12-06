@@ -28,6 +28,7 @@ import { FieldInput } from '../onboarding/Campos'
 import { StripeCard } from './Ajustes'
 import { Markdown } from '../md'
 import { Tabs, Empty } from '../ui'
+import FormulariosOnboarding from '../onboarding/FormulariosOnboarding'
 
 // Marca un formulario como completado. El de contenido lo marcaba el servidor
 // al generar la Biblia (markCompleted en api/onboarding.js); el alta se marca
@@ -675,6 +676,9 @@ export default function Onboarding({ clientId }) {
           <button className="helm-btn primary">Generar la Biblia</button>
         </div>
       )}
+
+      {/* Los formularios de onboarding: sus respuestas van solas a la Biblioteca. */}
+      <FormulariosOnboarding clientId={clientId} />
 
       <div className="helm-onb-cards">
         {CARDS.map(card => {

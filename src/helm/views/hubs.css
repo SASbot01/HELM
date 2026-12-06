@@ -1,0 +1,8 @@
+/* HELM — los apartados con pestañas por dentro (Instagram, YouTube, Ventas,
+   Finanzas…): la tira de pestañas arriba y el contenido debajo. */
+.hub { display: flex; flex-direction: column; gap: 16px; }
+.hub > .helm-tabs { position: sticky; top: 95px; z-index: 3; background: var(--bg); overflow-x: auto; scrollbar-width: none; }
+.hub > .helm-tabs::-webkit-scrollbar { display: none; }
+.hub-cuerpo { min-width: 0; }
+.hub-intro { margin: 0 0 14px; font-size: 13px; color: var(--text-mut); max-width: 760px; }
+@media (max-width: 820px) { .hub > .helm-tabs { top: calc(84px + env(safe-area-inset-top)); } }

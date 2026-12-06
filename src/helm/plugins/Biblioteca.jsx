@@ -15,17 +15,20 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus, Trash2, FileText, Mic, StickyNote, Search, Eye, EyeOff, Pencil } from 'lucide-react'
 import {
   fetchRowsOrError, fetchRows, insertRow, updateRow, deleteRow,
-  fmtDate, MISSING_TABLE,
+  fmtDate, MISSING_TABLE, bibliotecaApi,
 } from '../lib'
+
+// Un documento con archivo PDF y casi sin texto: la IA no lo está leyendo.
+const PDF_SIN_TEXTO = (d) => /\.pdf($|\?)/i.test(d.file_url || d.file_name || '') && (d.content || '').trim().length < 200
 import { Panel, Empty, Modal, Field, Input, Textarea, Select, Kpi, FormNote, SearchSelect } from '../ui'
 import Adjuntos from '../Adjuntos'
 import MigracionPendiente from '../MigracionPendiente'
 import { TAG_COMERCIAL, conEtiqueta, esComercial, esPdf, etiquetas } from '../documentos/material'
 
 const KINDS = [
-  { key: 'documento', label: 'Documento', icon: FileText, desc: 'Un manual, una oferta, el proceso de onboarding…' },
-  { key: 'transcripcion', label: 'Transcripción', icon: Mic, desc: 'Una llamada transcrita, normalmente de un cliente.' },
-  { key: 'nota', label: 'Nota', icon: StickyNote, desc: 'Cualquier apunte suelto que dé contexto.' },
+  { key: 'documento', label: 'Documento', plural: 'Documentos', icon: FileText, desc: 'Un manual, una oferta, el proceso de onboarding…' },
+  { key: 'transcripcion', label: 'Transcripción', plural: 'Transcripciones', icon: Mic, desc: 'Una llamada transcrita, normalmente de un cliente.' },
+  { key: 'nota', label: 'Nota', plural: 'Notas', icon: StickyNote, desc: 'Cualquier apunte suelto que dé contexto.' },
 ]
 const kindOf = (k) => KINDS.find(x => x.key === k) || KINDS[0]
 
@@ -112,6 +115,19 @@ export default function Biblioteca({ clientId }) {
     catch { load() }
   }
 
+  // Lee el PDF en el servidor y guarda su texto: es lo que de verdad ve la IA.
+  const [leyendo, setLeyendo] = useState(null)
+  async function leerPdf(d) {
+    setLeyendo(d.id); setError(null)
+    try {
+      const r = await bibliotecaApi.textoPdf(clientId, d.file_url)
+      if (r.escaneado || !r.texto) throw new Error('Ese PDF es una imagen escaneada: no tiene texto que leer. Pega el texto a mano.')
+      await updateRow('helm_library', d.id, { content: r.texto })
+      setRows(rs => rs.map(x => (x.id === d.id ? { ...x, content: r.texto } : x)))
+    } catch (e) { setError(`«${d.title}»: ${e.message}`) }
+    setLeyendo(null)
+  }
+
   async function toggleContexto(d) {
     const next = !d.in_context
     setRows(rs => rs.map(r => r.id === d.id ? { ...r, in_context: next } : r))
@@ -157,7 +173,7 @@ export default function Biblioteca({ clientId }) {
             </div>
             <select className="helm-select" value={fKind} onChange={e => setFKind(e.target.value)}>
               <option value="__all__">Todo</option>
-              {KINDS.map(k => <option key={k.key} value={k.key}>{k.label}s</option>)}
+              {KINDS.map(k => <option key={k.key} value={k.key}>{k.plural || k.label}</option>)}
             </select>
             <button className="helm-btn primary" onClick={() => setEdit(EMPTY)}><Plus size={15} />Añadir</button>
           </div>
@@ -193,6 +209,14 @@ export default function Biblioteca({ clientId }) {
                     {(d.content || '').slice(0, 180) || 'Sin texto: la IA no puede leer este documento.'}
                     {(d.content || '').length > 180 ? '…' : ''}
                   </p>
+                  {PDF_SIN_TEXTO(d) && (
+                    <FormNote tone="warn">
+                      La IA casi no lee este documento: su texto es muy corto y el PDF no se lee solo.{' '}
+                      <button type="button" className="helm-linkbtn" onClick={() => leerPdf(d)} disabled={leyendo === d.id}>
+                        {leyendo === d.id ? 'Leyendo el PDF…' : 'Sacar el texto del PDF'}
+                      </button>
+                    </FormNote>
+                  )}
 
                   <div className="helm-svc-meta">
                     <span>~{tokensAprox(d.content).toLocaleString('es-ES')} tokens</span>
@@ -266,7 +290,25 @@ function DocModal({ inicial, clientId, contacts, onClose, onSave }) {
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [aviso, setAviso] = useState(null)
   const set = (k, v) => setF(s => ({ ...s, [k]: v }))
+
+  // Al adjuntar un PDF, su texto se saca solo (si el campo está vacío): antes
+  // se guardaba el archivo y la IA no leía nada de él.
+  async function adjuntar(files) {
+    set('files', files)
+    const pdf = (files || []).find(x => /\.pdf($|\?)/i.test(x.url || x.name || ''))
+    if (!pdf || f.content.trim()) return
+    setAviso('Leyendo el texto del PDF…')
+    try {
+      const r = await bibliotecaApi.textoPdf(clientId, pdf.url)
+      if (r.escaneado || !r.texto) setAviso('Ese PDF es una imagen escaneada: no tiene texto. Pégalo a mano.')
+      else {
+        setF(s => (s.content.trim() ? s : { ...s, content: r.texto }))
+        setAviso(`Texto sacado del PDF (${r.texto.length.toLocaleString('es-ES')} caracteres). Revísalo antes de guardar.`)
+      }
+    } catch (e) { setAviso(`No se pudo leer el PDF: ${e.message}. Pega el texto a mano.`) }
+  }
 
   const errores = {}
   if (!f.title.trim()) errores.title = 'Ponle un título'
@@ -332,10 +374,11 @@ function DocModal({ inicial, clientId, contacts, onClose, onSave }) {
 
         <Field
           label="Archivo original (opcional)"
-          hint="Se guarda para consultarlo a mano. La IA NO lo lee: para eso está el texto de arriba."
+          hint="Si es un PDF con texto, se lee solo y rellena el texto de arriba (que es lo que ve la IA)."
         >
-          <Adjuntos clientId={clientId} carpeta="biblioteca" value={f.files} onChange={v => set('files', v)} />
+          <Adjuntos clientId={clientId} carpeta="biblioteca" value={f.files} onChange={adjuntar} />
         </Field>
+        {aviso && <FormNote tone="warn">{aviso}</FormNote>}
 
         <Field label="Etiquetas" hint="Separadas por comas. La de material comercial se marca abajo.">
           <Input value={f.tags} onChange={e => set('tags', e.target.value)} placeholder="ventas, objeciones, onboarding" />

@@ -2,10 +2,10 @@
 // Se monta en /admin. Gestiona un perfil (cliente) a la vez, con selector arriba.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { LayoutDashboard, Users, TrendingUp, Wallet, Link2, Settings, Plus, Rocket, Menu, X, Package, UserCog, PhoneCall, Layers, CalendarClock, BookOpen, FileText, Receipt, ShieldCheck, Bot, Sunrise, LayoutGrid, LogOut, Target, Radar, Megaphone, BarChart3, Mail, Factory, Briefcase, Clapperboard, Share2 } from 'lucide-react'
+import { LayoutDashboard, Users, TrendingUp, Wallet, Link2, Settings, Plus, Rocket, Menu, X, Package, UserCog, PhoneCall, Layers, CalendarClock, BookOpen, FileText, Receipt, ShieldCheck, Bot, Sunrise, LayoutGrid, LogOut, Target, Radar, Megaphone, BarChart3, Mail, Factory, Briefcase, Clapperboard, Share2, Instagram as IconoInstagram, Youtube as IconoYoutube, CheckSquare, ClipboardList, MapPinned } from 'lucide-react'
 import { listClients, createProfile, slugify, usersApi, brandOf, perfilApi, creditosApi } from './lib'
 import { productoActual, seccionDelProducto, seccionSiempre } from './producto'
-import { Modal, Field, Input } from './ui'
+import { Modal, Field, Input, Tabs } from './ui'
 import Guia from './Guia'
 import CambiarPassword from './CambiarPassword'
 import Perfiles from './Perfiles'
@@ -21,7 +21,6 @@ import Fabrica from './views/Fabrica.jsx'
 import Ads from './views/Ads.jsx'
 import Reels from './views/Reels.jsx'
 import Redes from './views/Redes.jsx'
-import Lienzo from './Lienzo'
 import Llamadas from './views/Llamadas'
 import Crm from './views/Crm'
 import EmailMarketing from './views/EmailMarketing.jsx'
@@ -30,6 +29,9 @@ import Documentos from './views/Documentos'
 import Gastos from './views/Gastos'
 import Equipo from './views/Equipo'
 import AdminComercial from './views/AdminComercial'
+import Instagram from './views/Instagram'
+import Youtube from './views/Youtube'
+import Cinta from './Cinta'
 import Ventas from './views/Ventas'
 import Finanzas from './views/Finanzas'
 import Enlaces from './views/Enlaces'
@@ -106,10 +108,16 @@ const NAV = [
   // los perfiles: sin Instagram conectado enseña lo que trae y cómo pedirlo.
   { key: 'metricas', tono: 'rojo', label: 'Informe de contenido', icon: BarChart3, title: 'Informe de contenido', sub: 'Qué ha funcionado en Instagram y qué repetir', C: Metricas },
   { key: 'llamadas', tono: 'azul', label: 'Llamadas', icon: PhoneCall, title: 'Llamadas', sub: 'Tu agenda y lo que se habló en cada llamada', C: Llamadas },
-  { key: 'enlaces', tono: 'rojo', label: 'Enlaces', icon: Link2, title: 'Enlaces', sub: 'Las URLs del negocio, a mano', C: Enlaces },
+  { key: 'enlaces', tono: 'plata', label: 'Enlaces', icon: Link2, title: 'Enlaces', sub: 'Las URLs del negocio, a mano', C: Enlaces },
   // Archivos se retiró: los archivos del negocio se llevan en Drive.
   { key: 'fiscal', tono: 'oro', label: 'Fiscal', icon: CalendarClock, title: 'Fiscal', sub: 'Plazos y modelos de tus clientes', C: Fiscal },
   { key: 'copiloto', tono: 'oro', label: 'Copiloto Fiscal', icon: ShieldCheck, title: 'Copiloto Fiscal', sub: 'Pregúntale por plazos, clientes y avisos', C: Copiloto },
+  // Los apartados de Contenido (6-dic-2026): Instagram y YouTube juntan lo que
+  // antes estaba en Reels, Informe de contenido, Radar, Redes y dentro de
+  // Agentes. Se ven si se ve alguna de las secciones de las que tiran
+  // (`permisos`), y cada pestaña respeta la suya.
+  { key: 'instagram', tono: 'rojo', label: 'Instagram', icon: IconoInstagram, title: 'Instagram', sub: 'Reels, reels de prueba, edición, estudio de guiones, competencia, portadas e informe', C: Instagram, permisos: ['reels', 'contenido', 'metricas'] },
+  { key: 'youtube', tono: 'rojo', label: 'YouTube', icon: IconoYoutube, title: 'YouTube', sub: 'Radar de ideas, publicar Shorts y edición', C: Youtube, permisos: ['radar', 'redes', 'contenido'] },
   { key: 'secciones', tono: 'plata', label: 'Secciones', icon: Layers, title: 'Secciones', sub: 'Qué partes del panel usa este negocio', C: Secciones },
   { key: 'ajustes', tono: 'plata', label: 'Ajustes', icon: Settings, title: 'Ajustes', sub: 'Integraciones y IA de este perfil', C: Ajustes },
 ]
@@ -133,11 +141,59 @@ const FABRICA = { key: 'fabrica', tono: 'plata', name: 'Fábrica', desc: 'Los pr
 // abierta, así que se sabe en qué parte del negocio se está sin leer el título.
 // El ORDEN de NAV no cambia (de él sale la sección a la que aterriza cada rol);
 // esto solo decide dónde se pinta cada recuadro.
-const GRUPOS = [
-  { tono: 'oro', label: 'Dinero' },
-  { tono: 'azul', label: 'Clientes y equipo' },
-  { tono: 'rojo', label: 'Contenido e IA' },
+// El menú (6-dic-2026, Alex: «que sea más intuitivo»). Cada grupo tiene pocos
+// apartados y cada apartado junta en PESTAÑAS las secciones que son lo mismo
+// para quien lo usa: Ventas = ventas + catálogo; Finanzas = balance, gastos y
+// facturas. Las claves de sección no cambian (permisos, Secciones, enlaces de
+// los avisos): el apartado solo decide dónde se pinta cada una.
+//   pestana → cómo se llama la sección dentro de su apartado
+const MENU = [
+  { tono: 'oro', label: 'Dinero', items: [
+    { id: 'resumen', label: 'Resumen', icon: LayoutDashboard, hijos: ['informe'] },
+    { id: 'ventas', label: 'Ventas', icon: TrendingUp, hijos: ['ventas', 'servicios'] },
+    { id: 'finanzas', label: 'Finanzas', icon: Wallet, hijos: ['finanzas', 'gastos', 'documentos', 'fiscal', 'copiloto'] },
+  ] },
+  { tono: 'azul', label: 'Clientes y equipo', items: [
+    { id: 'crm', label: 'CRM', icon: Users, hijos: ['crm'] },
+    { id: 'equipo', label: 'Equipo', icon: UserCog, hijos: ['equipo', 'actividad'] },
+    { id: 'comercial', label: 'Admin. comercial', icon: Briefcase, hijos: ['comercial'] },
+    { id: 'tareas', label: 'Tareas', icon: CheckSquare, hijos: ['tareas'] },
+  ] },
+  { tono: 'verde', label: 'Captación', items: [
+    { id: 'email', label: 'Email marketing', icon: Mail, hijos: ['email'] },
+    { id: 'llamadas', label: 'Llamadas', icon: PhoneCall, hijos: ['llamadas'] },
+    { id: 'formularios', label: 'Formularios', icon: ClipboardList, hijos: ['formularios'] },
+    { id: 'prospeccion', label: 'Scraper', icon: MapPinned, hijos: ['prospeccion'] },
+  ] },
+  { tono: 'rojo', label: 'Contenido', items: [
+    { id: 'instagram', label: 'Instagram', icon: IconoInstagram, hijos: ['instagram'] },
+    { id: 'youtube', label: 'YouTube', icon: IconoYoutube, hijos: ['youtube'] },
+    { id: 'ads', label: 'Ads', icon: Megaphone, hijos: ['ads'] },
+  ] },
+  { tono: 'plata', label: 'Conocimiento', items: [
+    { id: 'onboarding', label: 'Onboarding', icon: Rocket, hijos: ['onboarding'] },
+    { id: 'biblioteca', label: 'Biblioteca', icon: BookOpen, hijos: ['biblioteca'] },
+    { id: 'fabrica', label: 'Fábrica', icon: Factory, hijos: ['fabrica'] },
+  ] },
+  { tono: 'morado', label: 'Agentes', items: [
+    { id: 'agentes', label: 'Agentes', icon: Bot, hijos: ['contenido', 'dia', 'equipos-ia'] },
+  ] },
 ]
+const PESTANA = {
+  informe: 'Resumen', ventas: 'Ventas', servicios: 'Catálogo de servicios',
+  finanzas: 'Balance', gastos: 'Gastos', documentos: 'Facturas y documentos', fiscal: 'Fiscal', copiloto: 'Copiloto fiscal',
+  equipo: 'Equipo', actividad: 'Actividad', contenido: 'Agentes', dia: 'Mi día', 'equipos-ia': 'Equipos IA',
+}
+// Secciones que ya no tienen recuadro propio: viven dentro de un apartado. Un
+// enlace viejo (un aviso, un marcador) a ellas abre el apartado en su pestaña.
+const DENTRO_DE = {
+  reels: ['instagram', 'helm_ig_pestana', 'reels'],
+  metricas: ['instagram', 'helm_ig_pestana', 'informe'],
+  radar: ['youtube', 'helm_yt_pestana', 'radar'],
+  redes: ['youtube', 'helm_yt_pestana', 'publicar'],
+}
+const EN_MENU = new Set(MENU.flatMap(g => g.items.flatMap(i => i.hijos)))
+const NAV_MAP = Object.fromEntries(NAV.map(n => [n.key, n]))
 
 const LAST_CLIENT_KEY = 'helm_last_client'
 
@@ -266,8 +322,14 @@ export default function HelmApp() {
   const [menuOpen, setMenuOpen] = useState(false)   // menú lateral en móvil
   const [theme] = useHelmTheme()                    // negro (base) | verde | azul | rojo | blanco
 
-  // Cambiar de vista cierra el menú móvil.
-  const go = (key) => { setView(key); setMenuOpen(false) }
+  // Cambiar de vista cierra el menú móvil. Una sección que vive dentro de un
+  // apartado (Reels, Radar…) abre el apartado con su pestaña.
+  const go = (key) => {
+    const alias = DENTRO_DE[key]
+    if (alias) { try { sessionStorage.setItem(alias[1], alias[2]) } catch { /* sin sessionStorage */ } }
+    setView(alias ? alias[0] : key)
+    setMenuOpen(false)
+  }
 
   // Sesión de cliente: entra solo a su perfil. Sin selector, sin crear perfiles.
   const clientSession = useMemo(() => {
@@ -439,7 +501,7 @@ export default function HelmApp() {
     const q = new URLSearchParams(window.location.search)
     if (q.get('google') || q.get('instagram')) setView('ajustes')
     // Vuelta del permiso de X, YouTube, TikTok o LinkedIn (api/redes.js).
-    else if (q.get('red') && q.get('conexion')) setView('redes')
+    else if (q.get('red') && q.get('conexion')) setView('ajustes')
   }, [])
 
   function logout() {
@@ -490,7 +552,7 @@ export default function HelmApp() {
   // calendario de contenido no pinta nada en un despacho, ni encendiéndolo),
   // qué usa este negocio, y qué puede ver este rol. El primero manda sobre los
   // otros dos.
-  const puede = useCallback(
+  const puedeSeccion = useCallback(
     (key) => seccionDelProducto(key)
       // Las privadas (Radar) solo las ve su perfil, por slug.
       && (!PRIVADAS[key] || client?.slug === PRIVADAS[key])
@@ -500,6 +562,12 @@ export default function HelmApp() {
       && (seccionSiempre(key) || seccionEncendida(secciones, key))
       && puedeVer(visible, clientSession?.teamRole, key, clientSession?.level),
     [secciones, visible, clientSession, client, mandaEnPerfil],
+  )
+  // Instagram y YouTube no tienen permiso propio: se ven si se ve alguna de
+  // las secciones de las que tiran.
+  const puede = useCallback(
+    (key) => (NAV_MAP[key]?.permisos ? NAV_MAP[key].permisos.some(puedeSeccion) : puedeSeccion(key)),
+    [puedeSeccion],
   )
 
   async function toggleSeccion(key) {
@@ -577,23 +645,48 @@ export default function HelmApp() {
   // Se marca la sección que se está ENSEÑANDO (`current`), no la que se pidió
   // (`view`): si `view` apunta a algo que ya no existe (un aviso viejo, una
   // sección apagada) se abre la primera que sí, y el menú tiene que decir esa.
-  const recuadro = (key, Icon, label, onClick, extra) => (
-    <button
-      type="button" key={key}
-      className={'helm-tile' + (current.key === key ? ' activa' : '')}
-      aria-current={current.key === key ? 'page' : undefined}
-      onClick={onClick || (() => go(key))}
-    >
-      <Icon /><span>{label}{extra && <small>{extra}</small>}</span>
-    </button>
-  )
+  const recuadro = (key, Icon, label, onClick, extra, hijas) => {
+    const activa = hijas ? hijas.includes(current.key) : current.key === key
+    return (
+      <button
+        type="button" key={key}
+        className={'helm-tile' + (activa ? ' activa' : '')}
+        aria-current={activa ? 'page' : undefined}
+        onClick={onClick || (() => go(key))}
+      >
+        <Icon /><span>{label}{extra && <small>{extra}</small>}</span>
+      </button>
+    )
+  }
+
+  // ── El menú visible ──────────────────────────────────────────────────────
+  // Una sección «se ve» si este perfil y este rol la pueden abrir: las del
+  // núcleo por `coreNav`, los módulos por `pluginNav` y la Fábrica solo la
+  // plataforma. Un apartado sale si se ve alguna de sus secciones.
+  const visiblesSet = new Set([
+    ...coreNav.map(n => n.key), ...pluginNav.map(p => p.key),
+    ...(!isClient && esPlataforma ? ['fabrica'] : []),
+  ])
+  const menuVisible = MENU.map(g => ({
+    ...g,
+    items: g.items.map(it => ({ ...it, visibles: it.hijos.filter(k => visiblesSet.has(k)) })).filter(it => it.visibles.length),
+  })).filter(g => g.items.length)
+  // Lo que se ve y no está en ningún apartado (ni en el pie, ni dentro de
+  // Instagram/YouTube): en «Más», para que nada se quede sin entrada.
+  const sueltas = [
+    ...navNegocio.filter(n => !EN_MENU.has(n.key) && !DENTRO_DE[n.key]),
+    ...pluginNav.filter(p => !EN_MENU.has(p.key)),
+  ]
+  // El apartado de la sección abierta, para sus pestañas y su título.
+  const apartado = menuVisible.flatMap(g => g.items.map(it => ({ ...it, tono: g.tono })))
+    .find(it => it.visibles.includes(current.key)) || null
+  const etiquetaDe = (k) => PESTANA[k] || NAV_MAP[k]?.label || PLUGIN_MAP[k]?.name || k
 
   return (
     // El color de marca del perfil pisa el acento del tema. Va como estilo en
     // línea y no como clase porque es un dato del negocio, no una variante
     // prevista: cada perfil trae el suyo.
-    <div className="helm" data-theme={theme} data-tono={eligiendo ? 'oro' : tono} style={acentoDe(marca.color) || undefined}>
-      <Lienzo vista={view} />
+    <div className="helm" data-theme={theme} data-tono={eligiendo ? 'oro' : (apartado?.tono || tono)} style={acentoDe(marca.color) || undefined}>
       <AvisoSinSaldo />
       {eligiendo ? (
         <Perfiles
@@ -615,34 +708,19 @@ export default function HelmApp() {
             <div><b>{marca.name}</b><span>{marca.subtitle}</span></div>
             <button className="helm-side-close" onClick={() => setMenuOpen(false)} aria-label="Cerrar menú"><X size={18} /></button>
           </div>
-          {GRUPOS.map(g => {
-            const items = navNegocio.filter(n => n.tono === g.tono)
-            if (!items.length) return null
-            return (
-              <div key={g.tono} className="helm-grupo" data-tono={g.tono}>
-                <div className="helm-grupo-cab">{g.label}</div>
-                <div className="helm-grupo-grid">
-                  {items.map(n => recuadro(n.key, n.icon, n.label))}
-                </div>
-              </div>
-            )
-          })}
-          {pluginNav.length > 0 && (
-            <div className="helm-grupo" data-tono="plata">
-              <div className="helm-grupo-cab">Módulos</div>
+          {menuVisible.map(g => (
+            <div key={g.label} className="helm-grupo" data-tono={g.tono}>
+              <div className="helm-grupo-cab">{g.label}</div>
               <div className="helm-grupo-grid">
-                {pluginNav.map(p => recuadro(p.key, p.icon, p.name))}
+                {g.items.map(it => recuadro(it.id, it.icon, it.label, () => go(it.visibles[0]), undefined, it.visibles))}
               </div>
             </div>
-          )}
-          {/* La Fábrica: los procesos internos sobre este perfil. Solo la ve la
-              plataforma (esPlataforma), en todos los perfiles, y no se enciende
-              en Secciones: es herramienta de la casa, no del negocio. */}
-          {!isClient && esPlataforma && (
+          ))}
+          {sueltas.length > 0 && (
             <div className="helm-grupo" data-tono="plata">
-              <div className="helm-grupo-cab">Procesos</div>
+              <div className="helm-grupo-cab">Más</div>
               <div className="helm-grupo-grid">
-                {recuadro('fabrica', Factory, 'Fábrica')}
+                {sueltas.map(n => recuadro(n.key, n.icon, n.label || n.name))}
               </div>
             </div>
           )}
@@ -678,7 +756,7 @@ export default function HelmApp() {
             <div className="helm-top-left">
               <button className="helm-burger" onClick={() => setMenuOpen(true)} aria-label="Abrir menú"><Menu size={20} /></button>
               <div>
-                <h1>{title}</h1>
+                <h1>{apartado && apartado.visibles.length > 1 ? apartado.label : title}</h1>
                 <p>{sub}</p>
               </div>
             </div>
@@ -711,7 +789,19 @@ export default function HelmApp() {
               )}
             </div>
           </header>
+          {clientId && !eligiendo && (
+            <Cinta clientId={clientId} veDinero={veFacturacion && puede('ventas')} onNavigate={go} />
+          )}
           <div className="helm-body">
+            {apartado && apartado.visibles.length > 1 && (
+              <div className="helm-apartado-tabs">
+                <Tabs
+                  value={current.key}
+                  onChange={go}
+                  tabs={apartado.visibles.map(k => ({ key: k, label: etiquetaDe(k) }))}
+                />
+              </div>
+            )}
             {loadingClients ? (
               <div className="helm-empty">Cargando perfiles…</div>
             ) : !clientId ? (
@@ -743,10 +833,13 @@ export default function HelmApp() {
                 clientId={clientId}
                 client={client}
                 onClientUpdate={onClientUpdate}
-                onNavigate={setView}
+                onNavigate={go}
                 veFacturacion={veFacturacion}
                 // Solo lo usa el Informe (ver verAvatar arriba).
                 verAvatar={verAvatar}
+                // Los apartados (Instagram, YouTube) deciden sus pestañas con él.
+                puede={puede}
+                esPlataforma={!isClient && esPlataforma}
               />
             )}
           </div>

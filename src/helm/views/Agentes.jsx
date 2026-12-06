@@ -30,12 +30,24 @@ import Bandeja from '../../agents/Bandeja'
 import MediaBuyer from '../../agents/MediaBuyer'
 import '../../agents/agentos.css'
 import './estudioIg.css'
+import Ejercito from './Ejercito'
+
+// Limpieza del 6-dic-2026 (Alex: «deja los que tenemos funcionales realmente,
+// organizados»). Fuera del menú de Agentes:
+//   · los que viven ahora en Contenido › Instagram (Editor, Estudio, Portadas
+//     y Reels de prueba): siguen funcionando, solo cambian de sitio;
+//   · los que no trabajan: el Setter (espera el permiso de Meta), el Equipo de
+//     agentes con IA (apagado desde el 22-nov) y todo lo que está «en espera».
+// No se borra nada de agentes.js: se ocultan aquí.
+const EN_INSTAGRAM = new Set(['editor', 'estudio', 'portadas', 'trial-reels'])
+const FUERA_DE_SERVICIO = new Set(['setter-ig', 'equipo'])
+const funcional = (a) => !EN_INSTAGRAM.has(a.key) && !FUERA_DE_SERVICIO.has(a.key) && a.estado !== 'espera'
 
 const esAdmin = () => Boolean(localStorage.getItem('bw_superadmin'))
 // Los que abren su panel directamente, sin pasar por la oficina con chat.
 const SIN_OFICINA = ['media-buyer']
 
-export default function Agentes({ clientId, client }) {
+export default function Agentes({ clientId, client, onNavigate, esPlataforma = false }) {
   // 'menu' → un departamento (dep:) → la oficina de un agente (of:) → su panel
   // ('contenido' → el slug de un creador, 'editor', 'portadas'…). Sin rutas
   // propias: la sección vive dentro de /<perfil> y HELM ya lleva la suya.
@@ -56,7 +68,8 @@ export default function Agentes({ clientId, client }) {
   // Solo se enseñan los departamentos de contenido y de ventas (Alex, 21-nov-2026).
   // Los demás agentes siguen en agentes.js: se ocultan aquí, no se borran.
   const visibles = AGENTES.filter(a => DEPARTAMENTOS_VISIBLES.includes(a.departamento)
-    && (!a.soloAdmin || esAdmin()) && (!a.soloPerfiles || a.soloPerfiles.includes(client?.slug)))
+    && (!a.soloAdmin || esAdmin()) && (!a.soloPerfiles || a.soloPerfiles.includes(client?.slug))
+    && funcional(a))
   const departamentos = DEPARTAMENTOS
     .map(d => ({ ...d, agentes: visibles.filter(a => a.departamento === d.key) }))
     .filter(d => d.agentes.length)
@@ -71,10 +84,17 @@ export default function Agentes({ clientId, client }) {
     const sueltos = visibles.filter(a => !a.departamento)
     return (
       <div className="ag embebido">
+        {/* El ejército de la casa (las 15 unidades, con su estado): solo para
+            la plataforma, que es quien lo lleva. */}
+        {esPlataforma && <Ejercito onNavigate={onNavigate} />}
         <Bandeja clientId={clientId} />
         {sueltos.length > 0 && <MenuAgentes agentes={sueltos} onAbrir={(k) => { setDep(null); setVista(aLaOficina(k)) }} metricaDe={metricaDe} />}
-        <h2 className="ag-seccion ag-deps-titulo">Departamentos</h2>
+        <h2 className="ag-seccion ag-deps-titulo">Departamentos que trabajan</h2>
         <MenuDepartamentos departamentos={departamentos} onAbrir={(k) => { setDep(k); setVista(`dep:${k}`) }} />
+        <p className="ag-vacio" style={{ marginTop: 14 }}>
+          El Editor de reels, el Estudio, las Portadas y los Reels de prueba están ahora en
+          {' '}{onNavigate ? <button type="button" className="helm-linkbtn" onClick={() => onNavigate('instagram')}>Contenido › Instagram</button> : 'Contenido › Instagram'}.
+        </p>
       </div>
     )
   }
@@ -210,7 +230,7 @@ export default function Agentes({ clientId, client }) {
 
 // Qué creadores del Agent OS lleva este perfil. Solo superadmin: el corpus es
 // suyo y api/agents.js lo exige. Se guarda al marcar.
-function ElegirCreadores({ clientId, onCambio }) {
+export function ElegirCreadores({ clientId, onCambio }) {
   const [abierto, setAbierto] = useState(false)
   const [todos, setTodos] = useState(null)
   const [asignados, setAsignados] = useState([])

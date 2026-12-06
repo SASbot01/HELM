@@ -51,8 +51,10 @@ function medida(red, texto) {
   return { n: texto.length, max: LIMITES.linkedin.texto }
 }
 
-export default function Redes({ clientId }) {
-  const [tab, setTab] = useState('cuentas')
+// `sinCuentas`: dentro de Contenido › YouTube solo se publica; las cuentas
+// se conectan en Ajustes › Redes sociales (CuentasRedes, abajo).
+export default function Redes({ clientId, sinCuentas = false, onNavigate }) {
+  const [tab, setTab] = useState(sinCuentas ? 'publicar' : 'cuentas')
   const [estado, setEstado] = useState(null)
   const [error, setError] = useState('')
   const cargar = useCallback(() => {
@@ -65,14 +67,35 @@ export default function Redes({ clientId }) {
   if (!estado) return <p className="rd-vacio">{error || 'Cargando…'}</p>
   const conectadas = estado.redes.filter(r => r.conectada).map(r => r.red)
 
+  const pestanas = sinCuentas ? TABS.filter(t => t.key !== 'cuentas') : TABS
   return (
     <div className="rd">
-      <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      <Tabs tabs={pestanas} value={tab} onChange={setTab} />
+      {sinCuentas && conectadas.length === 0 && (
+        <p className="rd-intro">
+          Aún no hay ninguna red conectada. Se conectan en{' '}
+          {onNavigate ? <button type="button" className="helm-linkbtn" onClick={() => onNavigate('ajustes')}>Ajustes › Redes sociales</button> : 'Ajustes › Redes sociales'}.
+        </p>
+      )}
       {tab === 'cuentas' && <Cuentas clientId={clientId} estado={estado} recargar={cargar} />}
       {tab === 'publicar' && <Publicar clientId={clientId} conectadas={conectadas} estado={estado} irA={setTab} />}
       {tab === 'historial' && <Historial clientId={clientId} />}
     </div>
   )
+}
+
+// Las cuentas de X, YouTube, TikTok y LinkedIn, sueltas: las enseña Ajustes ›
+// Redes sociales, junto a Instagram.
+export function CuentasRedes({ clientId }) {
+  const [estado, setEstado] = useState(null)
+  const [error, setError] = useState('')
+  const cargar = useCallback(() => {
+    if (!clientId) return
+    redesApi.status(clientId).then(d => { setEstado(d); setError('') }).catch(e => setError(e.message))
+  }, [clientId])
+  useEffect(() => { cargar() }, [cargar])
+  if (!estado) return <p className="rd-vacio">{error || 'Cargando…'}</p>
+  return <div className="rd"><Cuentas clientId={clientId} estado={estado} recargar={cargar} /></div>
 }
 
 // ── Cuentas ──────────────────────────────────────────────────────────────────
@@ -107,8 +130,17 @@ function Cuentas({ clientId, estado, recargar }) {
       </p>
       {msg && <div className="rd-ok">{msg}</div>}
       {error && <div className="rd-error">{error}</div>}
+      {/* Las redes cuya app aún no está dada de alta en el servidor no se
+          pueden conectar: se juntan en una línea en vez de enseñar tarjetas
+          con un botón que no hace nada («Integraciones a medias», 1-dic). */}
+      {estado.redes.some(r => !r.appConfigurada && !r.conectada) && (
+        <p className="rd-nota" style={{ margin: '0 0 12px' }}>
+          Próximamente: {estado.redes.filter(r => !r.appConfigurada && !r.conectada).map(r => RED[r.red].nombre).join(', ')}.
+          {' '}Se podrán conectar cuando su app esté dada de alta en el servidor.
+        </p>
+      )}
       <div className="rd-grid">
-        {estado.redes.map(r => (
+        {estado.redes.filter(r => r.appConfigurada || r.conectada).map(r => (
           <div key={r.red} className="rd-card" style={{ '--c': RED[r.red].c }}>
             <div className="rd-card-head">
               <b>{RED[r.red].nombre}</b>

@@ -155,7 +155,7 @@ export default function AdminComercial({ clientId }) {
           <Select value={filtros.tipo} onChange={e => set('tipo', e.target.value)} aria-label="Tipo de actividad">
             <option value="">Toda la actividad</option>
             <option value="etapa">Movimientos de etapa</option>
-            {TIPOS_ACTIVIDAD.map(x => <option key={x.key} value={x.key}>{x.label}s</option>)}
+            {TIPOS_ACTIVIDAD.map(x => <option key={x.key} value={x.key}>{x.plural || x.label}</option>)}
           </Select>
           <Select value={filtros.fase} onChange={e => set('fase', e.target.value)} aria-label="Etapa">
             <option value="">Todas las etapas</option>
@@ -373,7 +373,8 @@ export default function AdminComercial({ clientId }) {
                           <tr key={m.id}>
                             <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(m.dia)} <small>{m.clase === 'venta' ? '' : hora(m.at)}</small></td>
                             <td style={{ whiteSpace: 'nowrap' }}>{m.person_name || <i style={{ color: 'var(--text-mut)' }}>sin comercial</i>}
-                              {m.atribuida === 'pipeline' && <small style={{ color: 'var(--text-mut)' }} title="La nota no dice quién la hizo: se cuenta para el dueño del pipeline"> *</small>}</td>
+                              {m.atribuida === 'pipeline' && <small style={{ color: 'var(--text-mut)' }} title="No dice quién lo hizo: se cuenta para el dueño del pipeline"> *</small>}
+                              {m.atribuida === 'responsable' && <small style={{ color: 'var(--text-mut)' }} title="No dice quién lo hizo: se cuenta para quien lleva el lead (caller, setter, closer o responsable)"> *</small>}</td>
                             <td>{m.contact_name || '—'}{m.pipeline_id && nombrePipe[m.pipeline_id] && !filtros.pipeline ? <><br /><small style={{ color: 'var(--text-mut)' }}>{nombrePipe[m.pipeline_id]}</small></> : null}</td>
                             <td style={{ whiteSpace: 'nowrap' }}>
                               {m.clase === 'etapa' && <span className={'helm-badge' + (m.fase === 'venta' || m.fase === 'postventa' ? ' green' : m.fase === 'perdido' ? ' red' : m.fase?.startsWith('demo') ? ' amber' : '')}>{m.fase === 'entrada' && !m.de ? 'Lead nuevo' : L(etiquetaFase(m.fase || m.a))}</span>}

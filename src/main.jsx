@@ -52,6 +52,9 @@ const WebHelm = perezoso(() => import('./pages/web/Web.jsx'))
 const Plataforma = perezoso(() => import('./helm/Plataforma.jsx'))
 // El tema de HELM va después de theme.css (que carga HelmApp) para mandar sobre él.
 import './helm/tema.css'
+// La estética «terminal de trading» (dic-2026): va la última y solo redefine
+// tokens y superficies. Quitar esta línea devuelve el tema anterior.
+import './helm/terminal.css'
 
 // App reducida a HELM: se entra por /login (superadmin) → /admin (Helm).
 // Todo lo demás (apex-operations, ClientApp, MID, ERP, landings, funnels…)

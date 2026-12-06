@@ -398,7 +398,8 @@ export const iaApi = {
   link: (clientId, apiKey, model) => apiFetch('/api/ia?action=link', { method: 'POST', body: { clientId, apiKey, model } }),
   modelo: (clientId, model) => apiFetch('/api/ia?action=modelo', { method: 'POST', body: { clientId, model } }),
   unlink: (clientId) => apiFetch(`/api/ia?action=unlink&clientId=${clientId}`, { method: 'DELETE' }),
-  test: (clientId) => apiFetch(`/api/ia?action=test&clientId=${clientId}`),
+  // `forzar` repite la prueba aunque haya una de hace menos de 10 minutos.
+  test: (clientId, forzar = false) => apiFetch(`/api/ia?action=test&clientId=${clientId}${forzar ? '&forzar=1' : ''}`),
 }
 
 // Accesos al panel para la gente del equipo. Pasa por el servidor porque la
@@ -931,6 +932,17 @@ export const radarApi = {
 
 // La Fábrica: los procesos internos que la plataforma lleva sobre cada perfil
 // (api/fabrica.js, solo plataforma). Separado del CRM del cliente a propósito.
+// El ejército de agentes: estado en vivo de las 15 unidades (api/ejercito.js,
+// solo la plataforma).
+export const ejercitoApi = {
+  estado: () => apiFetch('/api/ejercito'),
+}
+
+// Biblioteca: sacar el texto de un PDF subido (api/biblioteca-texto.js).
+export const bibliotecaApi = {
+  textoPdf: (clientId, url) => apiFetch(`/api/biblioteca-texto?clientId=${clientId}`, { method: 'POST', body: { url } }),
+}
+
 export const fabricaApi = {
   lista: (clientId) => apiFetch(`/api/fabrica?action=lista&clientId=${clientId}`),
   crear: (clientId, t) => apiFetch(`/api/fabrica?action=crear&clientId=${clientId}`, { method: 'POST', body: t }),

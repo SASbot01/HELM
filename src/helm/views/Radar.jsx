@@ -14,7 +14,7 @@ const ICONO = { modelo: Cpu, herramienta: Wrench, investigacion: FlaskConical, t
 const TEMA = { modelo: 'Modelo', herramienta: 'Herramienta', investigacion: 'Investigación', tecnica: 'Técnica', tendencia: 'Tendencia' }
 const fechaLarga = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
 
-export default function Radar({ clientId }) {
+export default function Radar({ clientId, onNavigate }) {
   const [datos, setDatos] = useState(null)
   const [error, setError] = useState(null)
 
@@ -56,7 +56,15 @@ export default function Radar({ clientId }) {
       </header>
 
       {error && <div className="rd-error">{error}</div>}
-      {datos.fallo && !datos.corriendo && <div className="rd-error">El último intento falló: {datos.fallo}</div>}
+      {datos.fallo && !datos.corriendo && (
+        <div className="rd-error">
+          El último intento falló: {datos.fallo}
+          {/* Sin saldo o sin clave: el arreglo está en Ajustes › IA. */}
+          {/saldo|clave|Ajustes/i.test(datos.fallo) && onNavigate && (
+            <> <button type="button" className="helm-linkbtn" onClick={() => onNavigate('ajustes')}>Ir a Ajustes › IA</button></>
+          )}
+        </div>
+      )}
       {datos.corriendo && (
         <div className="rd-corriendo"><Sparkles size={20} /><div><b>Rastreando la red…</b><span>Lee lo que se mueve y lo convierte en ideas. Un minuto; puedes salir y volver.</span></div></div>
       )}

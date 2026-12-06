@@ -33,6 +33,14 @@ export const NUEVO_PIPELINE_STAGES = [
 
 export const TONES = ['', 'cyan', 'violet', 'amber', 'green', 'red']
 
+// Qué significa cada etapa (abierta, ganada, perdida y su probabilidad): ver
+// ./fases.js. Lo de abajo (WON_KEYS/LOST_KEYS) es la regla vieja por la CLAVE,
+// que fallaba con claves genéricas; queda por compatibilidad.
+export {
+  FASES_ETAPA, TIPOS_ETAPA, faseDeEtapa, tipoDeEtapa, probDeEtapa, mapaEtapas,
+  etapaGanadaDe, etapaPerdidaDe, etapaDeFase, faseInfo,
+} from './fases.js'
+
 // Etapas que cierran el trato. Se usan para la tasa de cierre y para no contar
 // como "pipeline abierto" lo que ya está resuelto.
 export const WON_KEYS = new Set(['ganado', 'won', 'cerrado', 'cliente'])
@@ -99,8 +107,14 @@ const normalizaFila = (row) => ({
   isDefault: Boolean(row.is_default),
   // Miembro (helm_team) que lo lleva, aunque el pipeline no tenga su nombre.
   responsableId: row.responsable_id || null,
+  // `fase` y `prob` son el significado de la etapa (./fases.js): se conservan
+  // solo si están guardados; si no, se deducen al leer.
   stages: (Array.isArray(row.stages) && row.stages.length ? row.stages : DEFAULT_STAGES)
-    .map(s => ({ key: s.key, label: s.label, tone: s.tone ?? '' })),
+    .map(s => ({
+      key: s.key, label: s.label, tone: s.tone ?? '',
+      ...(s.fase ? { fase: s.fase } : {}),
+      ...(s.prob !== undefined && s.prob !== null && s.prob !== '' ? { prob: Number(s.prob) } : {}),
+    })),
   substages: (row.substages && typeof row.substages === 'object') ? row.substages : {},
 })
 

@@ -665,8 +665,15 @@ export default function EmailMarketing({ clientId }) {
         Solo puedes escribir a quien te ha dado su consentimiento o ya es cliente tuyo (art. 21 de la LSSI).
         Cada correo lleva tu empresa, tu dirección y un enlace para darse de baja, y a quien se da de baja no le llega nada más.
       </p>
+      {/* Sin clave de Resend o sin pie legal no se puede mandar nada: se dice
+          arriba qué falta y se lleva a la pestaña donde se completa. */}
       {estado.faltan.length > 0 && (
-        <FormNote tone="warn">Para poder mandar falta {estado.faltan.join(', ')}. {admin ? 'Complétalo en Ajustes.' : 'Pídeselo a quien administra el perfil.'}</FormNote>
+        <FormNote tone="warn">
+          Antes de mandar nada falta {estado.faltan.join(', ')}.{' '}
+          {admin
+            ? (tab !== 'ajustes' && <button type="button" className="helm-linkbtn" onClick={() => setTab('ajustes')}>Completarlo ahora</button>)
+            : 'Pídeselo a quien administra el perfil.'}
+        </FormNote>
       )}
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
       {tab === 'campanas' && <Campanas clientId={clientId} estado={estado} />}

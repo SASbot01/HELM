@@ -268,7 +268,7 @@ export default function TrialReels({ clientId, client, onVolver }) {
     <div className="ag embebido tr-root">
       <header className="ag-top dentro">
         <div>
-          <button type="button" className="ag-volver" onClick={onVolver}><ArrowLeft size={14} strokeWidth={2.2} /> Agentes</button>
+          {onVolver && <button type="button" className="ag-volver" onClick={onVolver}><ArrowLeft size={14} strokeWidth={2.2} /> Agentes</button>}
           <h1>Trial reels</h1>
           <p>
             Vuelve a probar los reels de {client?.name || 'este perfil'} como «Reel de prueba»: HELM monta 2 o 3 versiones del mismo

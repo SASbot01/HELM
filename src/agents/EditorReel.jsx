@@ -291,12 +291,14 @@ export default function EditorReel({ clientId, client, onVolver }) {
     <div className="ag embebido ed-root" ref={arriba}>
       <header className="ag-top dentro">
         <div>
-          <button
-            type="button" className="ag-volver" onClick={onVolver} disabled={ocupado}
-            title={ocupado ? 'Espera a que acabe la subida o cancélala' : undefined}
-          >
-            <ArrowLeft size={14} strokeWidth={2.2} /> Agentes
-          </button>
+          {onVolver && (
+            <button
+              type="button" className="ag-volver" onClick={onVolver} disabled={ocupado}
+              title={ocupado ? 'Espera a que acabe la subida o cancélala' : undefined}
+            >
+              <ArrowLeft size={14} strokeWidth={2.2} /> Agentes
+            </button>
+          )}
           <h1>Editor de reels</h1>
           <p>
             Elige un estilo y sube el vídeo de {client?.name || 'este perfil'} tal cual lo grabaste con el móvil. HELM quita las tomas

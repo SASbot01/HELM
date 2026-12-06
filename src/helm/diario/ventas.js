@@ -10,13 +10,14 @@
 // venta al reportar, la misma operación se contaría dos veces en Ventas, en
 // Finanzas, en el Informe y en las comisiones.
 import { supabase } from '../lib'
-import { loadPipelines, pipelineDe, normalizeStage, WON_KEYS } from '../crm/pipeline'
+import { loadPipelines, pipelineDe, normalizeStage, etapaGanadaDe as ganadaDelPipeline } from '../crm/pipeline'
 
 // La etapa ganada REAL de un pipeline. No vale con poner 'ganado' a pelo: los
-// pipelines viejos usan claves en inglés ('won') y uno hecho a mano puede
-// llamarla 'cerrado'. Se busca la que signifique eso dentro de SUS etapas.
+// pipelines viejos usan claves en inglés ('won'), uno hecho a mano puede
+// llamarla 'cerrado' y otro tener «CERRADO» con la clave `nueva_etapa_8`. Se
+// busca la que SIGNIFIQUE ganada (../crm/fases.js) dentro de sus etapas.
 function etapaGanadaDe(stages = []) {
-  const propia = stages.find(s => WON_KEYS.has(String(s.key).toLowerCase()))
+  const propia = ganadaDelPipeline(stages)
   if (propia) return propia.key
   // Si este pipeline no tiene ninguna etapa de cierre, normalizeStage devuelve
   // la más parecida; y si tampoco, la primera. Mejor eso que dejarlo quieto sin

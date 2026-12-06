@@ -130,7 +130,7 @@ export default function Portadas({ clientId, client, onVolver }) {
     <div className="ag embebido por-root">
       <header className="ag-top dentro">
         <div>
-          <button type="button" className="ag-volver" onClick={onVolver}><ArrowLeft size={14} strokeWidth={2.2} /> Agentes</button>
+          {onVolver && <button type="button" className="ag-volver" onClick={onVolver}><ArrowLeft size={14} strokeWidth={2.2} /> Agentes</button>}
           <h1>Portadas</h1>
           <p>
             Las portadas de los reels de {client?.name || 'este perfil'}. La portada no te da alcance: convierte en tu perfil, que es

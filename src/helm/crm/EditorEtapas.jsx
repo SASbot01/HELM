@@ -14,6 +14,10 @@ import {
   savePipeline, createPipeline, renamePipeline, deletePipeline, setDefaultPipeline,
   loadPipelines, stageKeyFrom, TONES, normalizeStage, pipelineDe,
 } from './pipeline'
+import { FASES_ETAPA, TIPOS_ETAPA, faseDeEtapa, probDeEtapa, faseInfo } from './fases'
+
+// Lo deducido de una etapa sin contar lo guardado: es lo que vale «Automático».
+const deducida = (s, i) => faseDeEtapa({ key: s.key, label: s.label }, { indice: i })
 
 const TONE_LABEL = {
   '': 'Gris', cyan: 'Acento', violet: 'Violeta', amber: 'Ámbar', green: 'Verde', red: 'Rojo',
@@ -278,6 +282,10 @@ export default function EditorEtapas({
           </div>
 
           <div className="helm-drawer-section">Etapas</div>
+          <p className="helm-field-hint" style={{ margin: '-4px 0 10px' }}>
+            «Significa» dice si una etapa es abierta, ganada o perdida: de ahí salen lo ganado,
+            la tasa de cierre y el pipeline ponderado (valor × probabilidad de cierre).
+          </p>
 
           {stages.map((s, i) => (
             <div key={s.key} className="helm-stage-edit">
@@ -295,6 +303,38 @@ export default function EditorEtapas({
                 <button type="button" className="helm-btn" onClick={() => mover(i, -1)} disabled={i === 0} title="Subir"><ArrowUp size={14} /></button>
                 <button type="button" className="helm-btn" onClick={() => mover(i, 1)} disabled={i === stages.length - 1} title="Bajar"><ArrowDown size={14} /></button>
                 <button type="button" className="helm-btn" onClick={() => removeStage(i)} title="Eliminar etapa"><Trash2 size={14} /></button>
+              </div>
+
+              {/* Qué SIGNIFICA la etapa: de aquí salen lo ganado, la tasa de
+                  cierre, el pipeline ponderado y las fases de Admin. comercial.
+                  «Automático» lo deduce del nombre. */}
+              <div className="helm-stage-meta">
+                <label>
+                  <span>Significa</span>
+                  <select
+                    className="helm-input" value={s.fase || ''}
+                    onChange={e => setStage(i, { fase: e.target.value || undefined })}
+                  >
+                    <option value="">Automático · {faseInfo(deducida(s, i))?.label || 'Abierta, sin fase'}</option>
+                    {FASES_ETAPA.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}
+                  </select>
+                </label>
+                <label className="helm-stage-prob">
+                  <span>Prob. de cierre</span>
+                  <input
+                    className="helm-input" type="number" min="0" max="100" step="5" inputMode="numeric"
+                    value={s.prob ?? ''}
+                    placeholder={String(probDeEtapa({ key: s.key, label: s.label, fase: s.fase }, { indice: i }))}
+                    onChange={e => {
+                      const v = e.target.value
+                      setStage(i, { prob: v === '' ? undefined : Math.max(0, Math.min(100, Number(v) || 0)) })
+                    }}
+                  />
+                  <em>%</em>
+                </label>
+                <small className={'helm-stage-tipo ' + (faseInfo(s.fase || deducida(s, i))?.tipo || 'abierta')}>
+                  {TIPOS_ETAPA[faseInfo(s.fase || deducida(s, i))?.tipo || 'abierta']}
+                </small>
               </div>
 
               <div className="helm-stage-subs">

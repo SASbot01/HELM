@@ -62,13 +62,54 @@ export function Select({ children, ...props }) {
 // solo "fuera de plazo" en Fiscal. No es un accent más entre varios: en una
 // fila de tarjetas del mismo peso, la que implica riesgo de sanción tiene que
 // saltar a la vista antes de leer las otras tres.
-export function Kpi({ label, value, sub, accent, tono }) {
+//
+// `delta` (número, en %) pinta al lado de la cifra si sube (▲ verde) o baja
+// (▼ rojo) frente al periodo anterior; `serie` (lista de números, del más
+// viejo al más nuevo) dibuja su minigráfica. Las dos son opcionales.
+export function Kpi({ label, value, sub, accent, tono, delta, serie, title }) {
+  const d = Number(delta)
+  const hayDelta = delta != null && delta !== '' && Number.isFinite(d)
   return (
-    <div className="helm-card helm-kpi">
+    <div className="helm-card helm-kpi" title={title}>
+      {Array.isArray(serie) && serie.length > 1 && <Sparkline serie={serie} tono={hayDelta && d < 0 ? 'down' : 'up'} />}
       <div className="lbl">{label}</div>
-      <div className={'val' + (accent ? ' accent' : '') + (tono ? ' ' + tono : '')}>{value}</div>
+      <div className={'val' + (accent ? ' accent' : '') + (tono ? ' ' + tono : '')}>
+        {value}
+        {hayDelta && (
+          <span className={'t-delta ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'flat')}>
+            {d > 0 ? '▲' : d < 0 ? '▼' : '='} {Math.abs(d).toLocaleString('es-ES', { maximumFractionDigits: 1 })}%
+          </span>
+        )}
+      </div>
       {sub != null && <div className="sub">{sub}</div>}
     </div>
+  )
+}
+
+// La minigráfica de una cifra: una línea con su sombra, sin ejes. Sin
+// librerías: un polyline en un SVG que se estira a su caja.
+export function Sparkline({ serie, tono = 'up', className = 't-spark' }) {
+  const n = serie.length
+  const max = Math.max(...serie)
+  const min = Math.min(...serie)
+  const rango = max - min || 1
+  const W = 100
+  const H = 30
+  const pts = serie.map((v, i) => [(i / (n - 1)) * W, H - 3 - ((v - min) / rango) * (H - 6)])
+  const linea = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+  const color = tono === 'down' ? 'var(--red)' : 'var(--green)'
+  const id = `sp${tono}`
+  return (
+    <svg className={className} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={color} stopOpacity="0.32" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`0,${H} ${linea} ${W},${H}`} fill={`url(#${id})`} />
+      <polyline points={linea} fill="none" stroke={color} strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
   )
 }
 
