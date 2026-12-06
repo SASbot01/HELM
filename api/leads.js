@@ -44,12 +44,22 @@ const PERFIL_SLUG = 'silvestre'
 
 const PIPELINE_INICIO = 'Página de inicio'
 const PIPELINE_LEAD_MAGNET = 'Lead magnet'
-const PIPELINE_SCHOOL = 'School'
+// El embudo de HELM Academy se llamaba «School» y desde el 6-dic-2026 se llama
+// «Lead magnet» (Alex). Se busca por los dos nombres, en este orden, para que
+// el cambio de nombre no deje a nadie sin embudo, ni antes ni después de hacerlo.
+const PIPELINE_SCHOOL = [PIPELINE_LEAD_MAGNET, 'School']
 // La etapa de School de quien pidió acceso a una comunidad (migración 111), y
 // la de quien ya lo tiene.
 const ETAPA_PIDIO_ACCESO = 'pidio_acceso'
 const ETAPA_ACCESO_DADO = 'acceso_dado'
 const ETAPA_ENTRADA = 'lead_nuevo'
+// Por dónde entra un lead nuevo en un embudo. Desde el 6-dic-2026 los
+// pipelines de Silvestre AI llevan las etapas del de HELM Academy, donde la
+// entrada de los lead magnets es «Lead magnet» (clave `lead`): la primera etapa
+// es «Acceso dado Skool» y no vale para ellos. `lead_nuevo` es la de antes.
+const ETAPAS_ENTRADA = ['lead', ETAPA_ENTRADA]
+const etapaEntrada = (etapas) =>
+  ETAPAS_ENTRADA.find(k => etapas.some(s => s.key === k)) || etapas[0]?.key
 
 // Lo que vale de entrada, en euros, cada lead nuevo de HELM Academy: el «Valor
 // potencial (€)» de su ficha (crm_contacts.deal_value), que el tablero suma por
@@ -143,11 +153,15 @@ async function perfil(slug = PERFIL_SLUG) {
   return data.id
 }
 
+// `nombre` puede ser una lista: vale el primero que exista (ver PIPELINE_SCHOOL).
 async function embudo(clientId, nombre) {
-  const { data } = await supabase
-    .from('crm_pipelines').select('id, stages')
-    .eq('client_id', clientId).eq('name', nombre).maybeSingle()
-  return { id: data?.id || null, etapas: Array.isArray(data?.stages) ? data.stages : [] }
+  for (const n of [].concat(nombre)) {
+    const { data } = await supabase
+      .from('crm_pipelines').select('id, stages')
+      .eq('client_id', clientId).eq('name', n).maybeSingle()
+    if (data) return { id: data.id, etapas: Array.isArray(data.stages) ? data.stages : [] }
+  }
+  return { id: null, etapas: [] }
 }
 
 async function buscar(clientId, correo, columnas = 'id') {
@@ -198,7 +212,7 @@ async function masterclass(b) {
   const correo = correoDe(b.email)
   const clientId = await perfil()
   const pipeline = await embudo(clientId, PIPELINE_INICIO)
-  const etapa = pipeline.etapas.find(s => s.key === ETAPA_ENTRADA)?.key || pipeline.etapas[0]?.key || 'lead'
+  const etapa = etapaEntrada(pipeline.etapas) || 'lead'
   const o = origenDe(b.origen)
   const evento = txt(b.evento, 200)
 
@@ -252,7 +266,7 @@ async function socio(b) {
   const pipeline = await embudo(clientId, PIPELINE_INICIO)
   const claves = new Set(pipeline.etapas.map(s => s.key))
   const quiero = encaja ? ETAPA_ENCAJA : ETAPA_NO_ENCAJA
-  const etapa = claves.size === 0 || claves.has(quiero) ? quiero : ETAPA_ENTRADA
+  const etapa = claves.size === 0 || claves.has(quiero) ? quiero : etapaEntrada(pipeline.etapas)
 
   const o = origenDe(b.origen)
   const res = {
@@ -361,7 +375,7 @@ async function miembro(b, { ip } = {}) {
 
   const clientId = await perfil(c.perfil)
   const pipeline = await embudo(clientId, nombreEmbudo)
-  const etapa = pipeline.etapas.find(s => s.key === ETAPA_ENTRADA)?.key || pipeline.etapas[0]?.key || ETAPA_ENTRADA
+  const etapa = etapaEntrada(pipeline.etapas) || ETAPA_ENTRADA
 
   const o = origenDe(b.origen)
   const nota = NOTA_DE_ALTA.test(txt(b.nota, 120)) ? txt(b.nota, 120) : ''
@@ -790,7 +804,7 @@ async function solicitarAcceso(b, { ip } = {}) {
     const pipeline = school.id ? school : inicio
     const etapa = school.id
       ? etapaSchool
-      : pipeline.etapas.find(s => s.key === ETAPA_ENTRADA)?.key || pipeline.etapas[0]?.key || ETAPA_ENTRADA
+      : etapaEntrada(pipeline.etapas) || ETAPA_ENTRADA
     await crear({
       client_id: clientId, name: nombre || correo.split('@')[0], email: correo,
       source: `${c.nombre} · acceso`, notes: linea,

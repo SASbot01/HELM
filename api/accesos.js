@@ -75,10 +75,12 @@ export default async function handler(req, res) {
       // así el CRM dice a quién se le dio acceso sin mirar cada ficha. Solo si
       // venía de School, de la página de inicio o de ningún embudo: a un
       // contacto de otro embudo (un cliente, un lead magnet) no se le mueve.
+      // School se llama «Lead magnet» desde el 6-dic-2026: vale cualquiera de
+      // los dos nombres, y si están los dos, el nuevo (como en api/leads.js).
       const { data: embudos } = estado === 'aprobado'
-        ? await supabase.from('crm_pipelines').select('id, name, stages').eq('client_id', clientId).in('name', ['School', 'Página de inicio'])
+        ? await supabase.from('crm_pipelines').select('id, name, stages').eq('client_id', clientId).in('name', ['Lead magnet', 'School', 'Página de inicio'])
         : { data: [] }
-      const school = (embudos || []).find(p => p.name === 'School')
+      const school = (embudos || []).find(p => p.name === 'Lead magnet') || (embudos || []).find(p => p.name === 'School')
       const inicio = (embudos || []).find(p => p.name === 'Página de inicio')
       const desdeAqui = !fila.pipeline_id || fila.pipeline_id === school?.id || fila.pipeline_id === inicio?.id
       const aSchool = school && desdeAqui && (Array.isArray(school.stages) ? school.stages : []).some(s => s.key === 'acceso_dado')

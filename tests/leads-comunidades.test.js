@@ -9,6 +9,8 @@ process.env.JWT_SECRET = 'secreto-de-prueba-para-los-tests-de-leads-0123456789'
 const ops = []
 // El contacto que ya está en el CRM, para las pruebas de quien vuelve.
 let existente = null
+// Las etapas de cualquier embudo que se busque (las de antes, salvo que la prueba diga otra cosa).
+let etapasEmbudo = [{ key: 'lead_nuevo' }]
 function consulta(tabla) {
   const q = {
     tabla, filtros: [], fila: null,
@@ -22,7 +24,7 @@ function consulta(tabla) {
     maybeSingle() {
       const v = Object.fromEntries(q.filtros)
       if (tabla === 'clients') return Promise.resolve({ data: { id: `id-de-${v.slug}`, active: true }, error: null })
-      if (tabla === 'crm_pipelines') return Promise.resolve({ data: { id: `${v.client_id}/${v.name}`, stages: [{ key: 'lead_nuevo' }] }, error: null })
+      if (tabla === 'crm_pipelines') return Promise.resolve({ data: { id: `${v.client_id}/${v.name}`, stages: etapasEmbudo }, error: null })
       if (tabla === 'crm_contacts') return Promise.resolve({ data: q.contacto ?? null, error: null })
       return Promise.resolve({ data: null, error: null })
     },
@@ -57,7 +59,7 @@ const perfiles = () => ops.filter(o => o.op === 'from' && o.tabla === 'clients')
 
 const cambios = () => ops.filter(o => o.op === 'update' && o.tabla === 'crm_contacts').map(o => o.cambios)
 
-beforeEach(() => { ops.length = 0; existente = null })
+beforeEach(() => { ops.length = 0; existente = null; etapasEmbudo = [{ key: 'lead_nuevo' }] })
 
 describe('miembro', () => {
   it('Filmmaking para todo da de alta en detras-de-camra, con sus opciones', async () => {
@@ -206,5 +208,20 @@ describe('nota', () => {
     const ok = await pide('nota', { id: ficha, texto: 'AI para todo · descargó la guía Los Mods de Claude (PDF)' })
     expect(ok.statusCode).not.toBe(400)
     expect(perfiles()).toContain('silvestre')
+  })
+})
+
+describe('etapa de entrada con las etapas de HELM Academy (6-dic-2026)', () => {
+  it('un lead magnet entra en «Lead magnet» (clave lead), no en la primera etapa («Acceso dado»)', async () => {
+    etapasEmbudo = [{ key: 'acceso_dado' }, { key: 'lead' }, { key: 'contactado' }, { key: 'won' }, { key: 'lost' }]
+    const r = await pide('miembro', { nombre: 'Luis', email: 'luis@example.com', profesion: 'negocio', pipeline: 'Lead magnet', nota: 'pidió la guía' })
+    expect(r.statusCode).toBe(200)
+    expect(altas()[0]).toMatchObject({ pipeline_id: 'id-de-silvestre/Lead magnet', status: 'lead' })
+  })
+
+  it('un embudo sin «lead» ni «lead_nuevo» sigue entrando por su primera etapa', async () => {
+    etapasEmbudo = [{ key: 'nuevo' }, { key: 'contactado' }]
+    await pide('miembro', { nombre: 'Ana', email: 'ana@example.com', profesion: 'negocio', pipeline: 'Lead magnet', nota: 'pidió la guía' })
+    expect(altas()[0].status).toBe('nuevo')
   })
 })
