@@ -2,18 +2,26 @@
 //
 // Quien se registra crea SU agencia y entra como su administrador: el mismo
 // papel que tiene Silvestre AI con sus clientes, pero con los suyos. Sin
-// aprobación manual — se paga por uso. Los créditos de bienvenida no se dan
-// aquí: al entrar se le ofrece comprar y, si cierra la oferta, se le regalan
-// (api/creditos.js → action=bienvenida).
+// aprobación manual, pero con su CÓDIGO DE LICENCIA: el que recibe al pagar
+// el enlace de Stripe (api/licencia-pago.js) o uno de cortesía generado desde
+// la plataforma. El código se reserva antes de crear la agencia (nadie más
+// puede usarlo a la vez) y, si el alta falla, vuelve a quedar libre. Al atarlo
+// empiezan sus 12 meses.
+//
+// Con HELM_REGISTRO_SIN_CODIGO=1 el código no se pide (la agencia entra y la
+// pantalla de licencia del panel le pide pagar o canjear).
 //
 // Los perfiles (sus clientes) los crea luego desde el panel.
 //
-//   POST ?action=register  { agencia, name, email, password }
+//   POST ?action=register  { agencia, name, email, password, codigo }
 //     → { success, user, token }, igual que el login de api/admin.js, para que
 //       el navegador entre al panel sin pasar por /login.
 import { supabase, toAppFormat } from './lib/supabase.js'
 import { applyCors, rateLimit, getClientIp, writeAudit, signJwt } from './_lib/auth.js'
 import { hashPassword } from './_lib/passwords.js'
+import { reservarCodigo, soltarCodigo, atarCodigo, normalizaCodigo } from './_lib/licencias.js'
+
+const codigoObligatorio = () => process.env.HELM_REGISTRO_SIN_CODIGO !== '1'
 
 function slugify(text) {
   return String(text || '').toLowerCase()
@@ -35,7 +43,7 @@ export default async function handler(req, res) {
     return res.status(429).json({ error: 'Demasiados registros seguidos. Prueba más tarde.' })
   }
 
-  const { agencia, name, email, password } = req.body || {}
+  const { agencia, name, email, password, codigo } = req.body || {}
   const nombreAgencia = String(agencia || '').trim().slice(0, 80)
   const nombre = String(name || '').trim().slice(0, 80)
   const mail = String(email || '').trim().toLowerCase()
@@ -44,6 +52,10 @@ export default async function handler(req, res) {
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return res.status(400).json({ error: 'Email inválido' })
   if (String(password).length < 8) return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' })
+  const code = normalizaCodigo(codigo)
+  if (!code && codigoObligatorio()) {
+    return res.status(400).json({ error: 'Falta tu código de licencia. Lo recibes al pagar la licencia anual.' })
+  }
 
   // Email único entre administradores y accesos de cliente: el login mira las
   // dos tablas con el mismo email.
@@ -53,6 +65,16 @@ export default async function handler(req, res) {
   ])
   if ((t && t.length) || (sa && sa.length)) {
     return res.status(409).json({ error: 'Ya existe una cuenta con ese email' })
+  }
+
+  // El código, reservado antes de crear nada. Si luego algo falla, se suelta.
+  let licId = null
+  if (code) {
+    try {
+      licId = await reservarCodigo(code, mail)
+    } catch (err) {
+      return res.status(err?.statusCode || 500).json({ error: err?.statusCode ? err.message : 'Error del servidor' })
+    }
   }
 
   const base = slugify(nombreAgencia) || 'agencia'
@@ -65,7 +87,10 @@ export default async function handler(req, res) {
 
   const { data: nueva, error: aErr } = await supabase.from('agencias')
     .insert({ nombre: nombreAgencia, slug }).select('id, nombre, slug').single()
-  if (aErr) return res.status(500).json({ error: aErr.message })
+  if (aErr) {
+    await soltarCodigo(licId)
+    return res.status(500).json({ error: aErr.message })
+  }
 
   const { data: admin, error: uErr } = await supabase.from('superadmins').insert({
     email: mail, name: nombre, password_hash: hashPassword(String(password)),
@@ -73,7 +98,22 @@ export default async function handler(req, res) {
   }).select('*').single()
   if (uErr) {
     await supabase.from('agencias').delete().eq('id', nueva.id)   // sin admin, la agencia no sirve
+    await soltarCodigo(licId)
     return res.status(500).json({ error: uErr.message })
+  }
+
+  let licencia = null
+  if (licId) {
+    try {
+      licencia = await atarCodigo(licId, nueva.id)
+    } catch (err) {
+      // Sin licencia atada la agencia no podría trabajar: se deshace el alta.
+      console.error('[register] no se pudo atar la licencia:', err?.message)
+      await supabase.from('superadmins').delete().eq('id', admin.id)
+      await supabase.from('agencias').delete().eq('id', nueva.id)
+      await soltarCodigo(licId)
+      return res.status(500).json({ error: 'No se pudo activar tu licencia. Tu código sigue siendo válido: prueba otra vez.' })
+    }
   }
 
   const user = { ...toAppFormat(admin, 'superadmins'), agencia: nueva, plataforma: false }
@@ -93,7 +133,7 @@ export default async function handler(req, res) {
 
   await writeAudit({
     action: 'register.agencia', actor: { userId: admin.id, email: mail, role: 'superadmin', superadmin: true },
-    req, statusCode: 200, metadata: { email: mail, agencia: slug },
+    req, statusCode: 200, metadata: { email: mail, agencia: slug, licencia: licId ? code.slice(0, 9) + '…' : null },
   })
-  return res.status(200).json({ success: true, user, token })
+  return res.status(200).json({ success: true, user, token, licencia })
 }

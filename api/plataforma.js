@@ -16,11 +16,11 @@
 // (sin_cobro) no tiene: lo suyo no se apunta.
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { randomInt } from 'node:crypto'
 import { supabase } from './lib/supabase.js'
 import { applyCors, requirePlataforma, writeAudit } from './_lib/auth.js'
 import { CREDITOS_POR_EURO, MARGEN, precioEuros } from './_lib/creditos.js'
 import { borrarPerfil, DIR_COPIAS } from './perfiles.js'
+import { nuevoCodigo } from './_lib/licencias.js'
 
 const DIA = 86_400_000
 const hace = (dias) => new Date(Date.now() - dias * DIA).toISOString()
@@ -260,11 +260,6 @@ async function borrarAgencia(id, confirma, auth, req) {
 // pruebas): se canjean desde el panel de la agencia (api/creditos.js,
 // action=licencia con { codigo }) y entonces dan 1 año. Alfabeto sin O/0/I/1
 // para poder dictarlos sin líos.
-const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-function nuevoCodigo() {
-  const bloque = () => Array.from({ length: 4 }, () => ALFABETO[randomInt(ALFABETO.length)]).join('')
-  return `HELM-${bloque()}-${bloque()}-${bloque()}`
-}
 async function generarLicencias(cantidad, nota, auth) {
   const n = Math.max(1, Math.min(100, Math.floor(Number(cantidad) || 1)))
   const filas = Array.from({ length: n }, () => ({

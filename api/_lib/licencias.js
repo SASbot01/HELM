@@ -10,13 +10,17 @@
 //   · tiene una licencia `canjeada` cuyo `vence_at` está en el futuro (o es
 //     nulo = sin caducidad, cortesías).
 //
-// La vía normal es el pago por Stripe (api/creditos.js, action=licencia), que
-// llama a activarLicencia(+1 año). Las cortesías son códigos que genera la
-// plataforma (api/plataforma.js) y canjea una agencia (canjearCodigo).
+// La vía normal es el ENLACE DE PAGO de Stripe: al pagar, api/licencia-pago.js
+// da un código (codigoDePago) con el que la agencia se registra (reservarCodigo
+// + atarCodigo en api/register.js) o renueva desde el panel (canjearCodigo).
+// Los 12 meses cuentan desde el canje. Las cortesías son códigos que genera la
+// plataforma (api/plataforma.js) y se usan igual. Queda también el cobro con
+// Checkout desde el panel (api/creditos.js, action=licencia → activarLicencia).
 //
 // FAIL-OPEN a propósito: si la tabla aún no existe (migración sin aplicar) o la
 // base falla, se da la agencia por ACTIVA. Nunca se deja a nadie fuera por un
 // fallo nuestro — el bloqueo solo puede venir de una licencia vencida de verdad.
+import { randomInt } from 'node:crypto'
 import { supabase } from '../lib/supabase.js'
 
 export const PRECIO_LICENCIA_EUR = Number(process.env.HELM_LICENCIA_EUR || 97)
@@ -112,21 +116,14 @@ export async function activarLicencia(agenciaId, { meses = MESES_LICENCIA, refer
   vence.setMonth(vence.getMonth() + meses)
   const venceAt = vence.toISOString()
 
-  if (actual?.id) {
-    // Se extiende la misma fila y se le ata la referencia de este pago.
-    const patch = { vence_at: venceAt, redeemed_at: ahora.toISOString() }
-    if (referencia) patch.referencia = referencia
-    if (redeemedBy) patch.redeemed_by = redeemedBy
-    const { error } = await supabase.from('licenses').update(patch).eq('id', actual.id)
-    if (error) throw error
-  } else {
-    const { error } = await supabase.from('licenses').insert({
-      estado: 'canjeada', agencia_id: agenciaId, vence_at: venceAt,
-      referencia: referencia || null, redeemed_by: redeemedBy || null,
-      redeemed_at: ahora.toISOString(), nota: nota || '', created_by: origen,
-    })
-    if (error) throw error
-  }
+  // Siempre una fila nueva (la vigente es la de vencimiento más lejano): así
+  // cada pago guarda su propia referencia y ninguna se pisa.
+  const { error } = await supabase.from('licenses').insert({
+    estado: 'canjeada', agencia_id: agenciaId, vence_at: venceAt,
+    referencia: referencia || null, redeemed_by: redeemedBy || null,
+    redeemed_at: ahora.toISOString(), nota: nota || '', created_by: origen,
+  })
+  if (error) throw error
   olvidarLicencia(agenciaId)
   return { venceAt }
 }
@@ -138,7 +135,7 @@ export async function activarLicencia(agenciaId, { meses = MESES_LICENCIA, refer
  */
 export async function canjearCodigo(agenciaId, code, { redeemedBy = '' } = {}) {
   if (!agenciaId) throw falla('Falta la agencia', 400)
-  const codigo = String(code || '').trim().toUpperCase().slice(0, 64)
+  const codigo = normalizaCodigo(code)
   if (!codigo) throw falla('Falta el código', 400)
 
   const { data: lic, error } = await supabase.from('licenses')
@@ -149,10 +146,93 @@ export async function canjearCodigo(agenciaId, code, { redeemedBy = '' } = {}) {
   if (!lic) throw falla('Código no válido o ya utilizado', 403)
 
   if (!lic.vence_at) {
-    const vence = new Date()
+    // Doce meses desde hoy o desde lo que le quede a la licencia vigente (lo
+    // que sea mayor): renovar antes de tiempo no hace perder días.
+    const vigente = await licenciaVigenteSalvo(agenciaId, lic.id)
+    const ahora = new Date()
+    const base = vigente?.vence_at && new Date(vigente.vence_at) > ahora ? new Date(vigente.vence_at) : ahora
+    const vence = new Date(base)
     vence.setMonth(vence.getMonth() + MESES_LICENCIA)
     await supabase.from('licenses').update({ vence_at: vence.toISOString() }).eq('id', lic.id)
   }
   olvidarLicencia(agenciaId)
   return licenciaActivaDeAgencia(agenciaId)
+}
+
+// La licencia canjeada más lejana de la agencia, sin contar `salvoId` (la que
+// se está canjeando ahora).
+async function licenciaVigenteSalvo(agenciaId, salvoId) {
+  const { data } = await supabase.from('licenses')
+    .select('id, vence_at').eq('agencia_id', agenciaId).eq('estado', 'canjeada').neq('id', salvoId)
+    .order('vence_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle()
+  return data || null
+}
+
+// ── Códigos de licencia ─────────────────────────────────────────────────────
+// HELM-XXXX-XXXX-XXXX, sin letras que se confundan (0/O, 1/I).
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+export function nuevoCodigo() {
+  const bloque = () => Array.from({ length: 4 }, () => ALFABETO[randomInt(ALFABETO.length)]).join('')
+  return `HELM-${bloque()}-${bloque()}-${bloque()}`
+}
+export const normalizaCodigo = (code) => String(code || '').trim().toUpperCase().replace(/\s+/g, '').slice(0, 64)
+
+/**
+ * El código que da un pago del enlace de Stripe. Uno por sesión de pago
+ * (`referencia` = id de la sesión, único): si la página se recarga, sale el
+ * mismo código. Queda «disponible» hasta que se canjea al crear la cuenta o
+ * desde el panel; los 12 meses empiezan a contar al canjearlo.
+ */
+export async function codigoDePago(sesionId, { email = '', agencia = '' } = {}) {
+  const { data: ya, error } = await supabase.from('licenses')
+    .select('code, estado').eq('referencia', sesionId).maybeSingle()
+  if (error) throw error
+  if (ya?.code) return { code: ya.code, estado: ya.estado, nuevo: false }
+  const nota = ['Pago con el enlace de Stripe', email, agencia].filter(Boolean).join(' · ').slice(0, 200)
+  for (let intento = 0; intento < 3; intento++) {
+    const code = nuevoCodigo()
+    const { data, error: e } = await supabase.from('licenses')
+      .insert({ code, estado: 'disponible', nota, created_by: 'stripe-enlace', referencia: sesionId })
+      .select('code, estado').single()
+    if (!e) return { code: data.code, estado: data.estado, nuevo: true }
+    if (e.code !== '23505') throw e
+    // Choque: o la misma sesión entró a la vez (se devuelve la suya) o, muy
+    // raro, el código ya existía (se prueba otro).
+    const { data: otra } = await supabase.from('licenses').select('code, estado').eq('referencia', sesionId).maybeSingle()
+    if (otra?.code) return { code: otra.code, estado: otra.estado, nuevo: false }
+  }
+  throw falla('No se pudo crear el código. Prueba otra vez.', 500)
+}
+
+/**
+ * Para el alta: reserva el código ANTES de crear la agencia (nadie más puede
+ * usarlo mientras tanto). Devuelve el id de la licencia o lanza 403.
+ */
+export async function reservarCodigo(code, email = '') {
+  const codigo = normalizaCodigo(code)
+  if (!codigo) throw falla('Falta el código de licencia', 400)
+  const { data, error } = await supabase.from('licenses')
+    .update({ estado: 'canjeada', redeemed_by: email || null, redeemed_at: new Date().toISOString() })
+    .eq('estado', 'disponible').eq('code', codigo).is('agencia_id', null)
+    .select('id').maybeSingle()
+  if (error) throw error
+  if (!data) throw falla('Ese código de licencia no es válido o ya se ha usado', 403)
+  return data.id
+}
+/** Si el alta falla después de reservar, el código vuelve a quedar libre. */
+export async function soltarCodigo(licId) {
+  if (!licId) return
+  await supabase.from('licenses')
+    .update({ estado: 'disponible', redeemed_by: null, redeemed_at: null, agencia_id: null })
+    .eq('id', licId).is('agencia_id', null)
+}
+/** Ata el código reservado a la agencia recién creada y arranca sus 12 meses. */
+export async function atarCodigo(licId, agenciaId) {
+  const vence = new Date()
+  vence.setMonth(vence.getMonth() + MESES_LICENCIA)
+  const { error } = await supabase.from('licenses')
+    .update({ agencia_id: agenciaId, vence_at: vence.toISOString() }).eq('id', licId)
+  if (error) throw error
+  olvidarLicencia(agenciaId)
+  return { venceAt: vence.toISOString() }
 }

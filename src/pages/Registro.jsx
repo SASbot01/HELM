@@ -1,18 +1,26 @@
-// HELM — alta de agencia. Sin aprobación manual: POST /api/register crea la
-// agencia y su cuenta y contesta como el login (`{ success, user, token }`),
+// HELM — alta de agencia. Sin aprobación manual, con el código de licencia que
+// se recibe al pagar (/licencia). POST /api/register crea la agencia y su cuenta y contesta como el login (`{ success, user, token }`),
 // así que se guarda la misma sesión que guarda SuperAdminLogin y se entra
 // directo al panel. El logo y la marca se ponen luego en Ajustes.
 import { useState } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate, Link, useSearchParams, useLocation } from 'react-router-dom'
 import PasswordInput from '../components/PasswordInput'
 
 const ERRORES = {
   409: 'Ya existe una cuenta con ese email',
+  403: 'Ese código de licencia no es válido o ya se ha usado',
   429: 'Demasiados intentos. Espera un poco y vuelve a probar',
 }
 
 export default function Registro() {
-  const [form, setForm] = useState({ agencia: '', name: '', email: '', password: '' })
+  // Desde /licencia llegan (en el estado de la navegación) el código y, si
+  // Stripe los tiene, el correo y la agencia. ?codigo= vale para enlaces a mano.
+  const [params] = useSearchParams()
+  const { state } = useLocation()
+  const [form, setForm] = useState(() => ({
+    codigo: state?.codigo || params.get('codigo') || '', agencia: state?.agencia || '',
+    name: '', email: state?.email || '', password: '',
+  }))
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
@@ -21,6 +29,7 @@ export default function Registro() {
   async function submit(e) {
     e.preventDefault()
     setError('')
+    if (!form.codigo.trim()) return setError('Falta tu código de licencia')
     if (!form.agencia.trim() || !form.name.trim() || !form.email.trim() || !form.password) {
       return setError('Completa todos los campos')
     }
@@ -32,7 +41,7 @@ export default function Registro() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           agencia: form.agencia.trim(), name: form.name.trim(),
-          email: form.email.trim(), password: form.password,
+          email: form.email.trim(), password: form.password, codigo: form.codigo.trim(),
         }),
       })
       const data = await r.json().catch(() => ({}))
@@ -75,8 +84,13 @@ export default function Registro() {
         <p className="admin-login-subtitle">Crea tu agencia y opera a tus clientes</p>
         <form onSubmit={submit} className="admin-login-form">
           <div className="admin-input-group">
+            <label>Código de licencia</label>
+            <input value={form.codigo} onChange={e => set('codigo', e.target.value.toUpperCase())} placeholder="HELM-XXXX-XXXX-XXXX"
+              autoComplete="off" spellCheck={false} autoFocus={!form.codigo} style={{ fontFamily: '"JetBrains Mono", ui-monospace, monospace', letterSpacing: '1px' }} />
+          </div>
+          <div className="admin-input-group">
             <label>Nombre de la agencia</label>
-            <input value={form.agencia} onChange={e => set('agencia', e.target.value)} placeholder="Acme Growth" autoComplete="organization" autoFocus />
+            <input value={form.agencia} onChange={e => set('agencia', e.target.value)} placeholder="Acme Growth" autoComplete="organization" autoFocus={Boolean(form.codigo)} />
           </div>
           <div className="admin-input-group">
             <label>Tu nombre</label>
@@ -95,6 +109,7 @@ export default function Registro() {
             {loading ? 'Creando…' : 'Crear cuenta'}
           </button>
         </form>
+        <p className="admin-login-alt">¿Aún no tienes código? <Link to="/licencia">Compra la licencia</Link></p>
         <p className="admin-login-alt">¿Ya tienes cuenta? <Link to="/login">Entrar</Link></p>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from '
 import { ThemeProvider } from './contexts/ThemeContext.jsx'
 import SuperAdminLogin from './pages/admin/SuperAdminLogin.jsx'
 import Registro from './pages/Registro.jsx'
+import LicenciaPago from './pages/LicenciaPago.jsx'
 import UsersAdmin from './pages/UsersAdmin.jsx'
 import HelmApp from './helm/HelmApp.jsx'
 import { origen } from './pages/inicio/socio/origen.js'
@@ -156,6 +157,8 @@ if (!mudado) createRoot(document.getElementById('root')).render(
           <Route path="/login" element={<SoloEnElPanel><SuperAdminLogin /></SoloEnElPanel>} />
           {/* Registro público: crea la agencia y entra directo, sin aprobación. */}
           <Route path="/registro" element={<SoloEnElPanel><Registro /></SoloEnElPanel>} />
+          {/* Comprar la licencia (enlace de Stripe) y recoger el código al volver del pago. */}
+          <Route path="/licencia" element={<SoloEnElPanel><LicenciaPago /></SoloEnElPanel>} />
           {/* La web del producto, también con sesión abierta (en / se salta al panel). */}
           <Route path="/web" element={<SoloEnElPanel><WebHelm /></SoloEnElPanel>} />
           <Route path="/plataforma" element={<SoloEnElPanel><Plataforma /></SoloEnElPanel>} />

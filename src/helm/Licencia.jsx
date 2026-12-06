@@ -5,7 +5,7 @@
 // Claude; sus agentes llaman a Claude con ella (la agencia paga a Anthropic).
 //
 //   · LicenciaGate  → pantalla de bloqueo cuando no hay licencia activa, en vez
-//                     del panel de perfiles. Pagar 97 €/año o canjear un código.
+//                     del panel de perfiles. Pagar 97 €/año o canjear el código de licencia.
 //   · LicenciaPanel → el modal con el estado de la licencia, la clave de Claude
 //                     de la agencia y el enlace del conector de Claude.
 import { useEffect, useState } from 'react'
@@ -57,7 +57,7 @@ export function LicenciaGate({ licencia, onPagar, onCanjear, pagando, error }) {
         {error && <p className="bv-error">{error}</p>}
 
         <form onSubmit={canjear} className="lic-codigo">
-          <label htmlFor="lic-codigo-input">¿Tienes un código de cortesía?</label>
+          <label htmlFor="lic-codigo-input">¿Ya tienes tu código de licencia?</label>
           <div className="lic-fila">
             <input
               id="lic-codigo-input" value={codigo}

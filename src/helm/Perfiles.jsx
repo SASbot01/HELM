@@ -84,14 +84,23 @@ export default function Perfiles({ clients, loading, lastId, email, producto, on
     const p = new URLSearchParams(window.location.search)
     const sesion = p.get('session_id')
     if (p.get('licencia') || p.get('creditos')) window.history.replaceState(null, '', window.location.pathname)
+    // Vuelta de /licencia tras pagar con el enlace: «Activarlo en mi agencia»
+    // deja aquí el código y se canjea solo.
+    const codigoPagado = sessionStorage.getItem('helm_licencia_codigo')
+    if (codigoPagado) sessionStorage.removeItem('helm_licencia_codigo')
     const pago = sesion
       ? creditosApi.confirmar(sesion).catch(e => { setError(e.message) })
-      : Promise.resolve()
+      : codigoPagado
+        ? creditosApi.canjearLicencia(codigoPagado).catch(e => { setLicError(e.message) })
+        : Promise.resolve()
     pago.then(() => cargarLicencia())
   }, [])
 
   async function pagarLicencia() {
     setLicError(null); setPagando(true)
+    // Con el enlace de pago de Stripe: al pagar, /licencia da el código y lo
+    // activa aquí. Sin enlace, el cobro de siempre con Checkout.
+    if (licencia?.enlacePago) return window.location.assign(licencia.enlacePago)
     try { window.location.assign((await creditosApi.comprarLicencia()).url) }
     catch (e) { setLicError(e.message); setPagando(false) }
   }

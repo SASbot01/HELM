@@ -51,6 +51,7 @@ import { requireProfileAccess, puedeVerSaldo } from './_lib/access.js'
 import { PACKS, CREDITOS_POR_EURO, BIENVENIDA_EUROS, sumarSaldo, preciosDelPerfil, COBRO_POR_USO, olvidarClaveAgencia } from './_lib/creditos.js'
 import { licenciaActivaDeAgencia, activarLicencia, canjearCodigo, PRECIO_LICENCIA_EUR, MESES_LICENCIA } from './_lib/licencias.js'
 import { verificarClave } from './_lib/anthropic.js'
+import { enlacePago } from './licencia-pago.js'
 
 const STRIPE = 'https://api.stripe.com/v1'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -311,10 +312,12 @@ export default async function handler(req, res) {
           plataforma: Boolean(auth.plataforma),
           activa: info.activa, venceAt: info.venceAt, motivo: info.motivo,
           precio: PRECIO_LICENCIA_EUR, meses: MESES_LICENCIA,
-          pagosActivos: Boolean(claveStripe()),
+          // Con el enlace de pago, el panel lo abre; el código llega al pagar.
+          enlacePago: enlacePago() || null,
+          pagosActivos: Boolean(enlacePago() || claveStripe()),
         })
       }
-      // POST: canjear un código de cortesía, o abrir el pago de la licencia.
+      // POST: canjear un código (del enlace de pago o de cortesía), o abrir el pago de la licencia.
       const codigo = String(req.body?.codigo || '').trim()
       if (codigo) {
         const r = await canjearCodigo(agenciaId, codigo, { redeemedBy: auth.email || '' })
