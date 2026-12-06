@@ -84,7 +84,8 @@ su agenda, en `user_integrations` con `service='google'`, que ya tiene permiso
 - **Qué pestaña se baja:** la del `gid`, por el enlace de exportación de `docs.google.com` con el mismo token. `files.export` de la API de Drive solo da la primera pestaña.
 - **Cada cuánto:** el cron corre cada 2 minutos en la máquina que sirve HELM.
   - En cada pasada pregunta a Drive la fecha de modificación de la hoja, que es una sola petición pequeña.
-  - Solo la baja cuando ha cambiado o cuando ha cambiado la config.
+  - Solo la baja cuando ha cambiado, cuando ha cambiado la config y, además, una vez al día aunque no haya cambiado nada.
+  - El repaso diario existe porque hay columnas que la hoja calcula con la fecha, como «Le toca a» en la de Hugo. Cambian solas cada día sin que Drive marque la hoja como modificada. Con el repaso, HELM las tiene al día desde la primera pasada de cada día, poco después de las 00:00.
   - Un cambio en la hoja tarda en verse en HELM como mucho 2 minutos, más lo que tarde Google en actualizar esa fecha.
 
 ## Configuración

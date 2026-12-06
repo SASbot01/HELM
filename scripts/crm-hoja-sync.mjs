@@ -238,10 +238,14 @@ async function pasada(cliente) {
   // Si cambia la config (otra columna, otra etapa), toca pasada entera aunque
   // la hoja no se haya movido.
   const firmaConf = JSON.stringify(conf)
+  // Y una vez al día aunque no haya cambiado nada: hay columnas que la hoja
+  // calcula con la fecha (en la de Hugo, «Le toca a») y cambian solas sin que
+  // Drive marque la hoja como modificada.
+  const repasadaHoy = Boolean(estado.pasada) && hoyMadrid(new Date(estado.pasada)) === hoyMadrid()
 
   const { token } = await getAccessToken(supabase, await idDeLaCuenta(cliente, conf))
   const meta = await getDriveFile(token, conf.hoja)
-  if (!FORZAR && estado.ok && estado.modificada === meta.modifiedTime && estado.conf === firmaConf) return null
+  if (!FORZAR && estado.ok && estado.modificada === meta.modifiedTime && estado.conf === firmaConf && repasadaHoy) return null
 
   const tabla = tablaDe(leerCSV(await bajarPestana(token, conf.hoja, conf.pestana)), { cabecera: Number(conf.cabecera) || 1 })
   if (ESTRUCTURA) { console.log(`[${slug}] «${meta.name}», modificada ${meta.modifiedTime}\n${describirTabla(tabla)}`); return null }
