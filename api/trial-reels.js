@@ -499,7 +499,7 @@ export default async function handler(req, res) {
 
       let respuesta
       try {
-        respuesta = await llmChat({ clientId, system: REGLAS, messages: [{ role: 'user', content: usuario }], maxTokens: 700, temperature: 0.8 })
+        respuesta = await llmChat({ clientId, system: REGLAS, messages: [{ role: 'user', content: usuario }], maxTokens: 700, temperature: 0.8, modelo: 'claude-haiku-5-5', esfuerzo: 'low' })
       } catch (err) {
         return res.status(err.statusCode || 502).json({ error: err.message || 'La IA no ha respondido' })
       }

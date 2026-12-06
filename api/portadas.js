@@ -402,7 +402,7 @@ export default async function handler(req, res) {
 
       let respuesta
       try {
-        respuesta = await llmChat({ clientId, system: REGLAS, messages: [{ role: 'user', content: usuario }], maxTokens: 900, temperature: 0.7 })
+        respuesta = await llmChat({ clientId, system: REGLAS, messages: [{ role: 'user', content: usuario }], maxTokens: 900, temperature: 0.7, modelo: 'claude-haiku-5-5', esfuerzo: 'low' })
       } catch (err) {
         return res.status(err.statusCode || 502).json({ error: err.message || 'La IA no ha respondido' })
       }
@@ -545,7 +545,7 @@ export default async function handler(req, res) {
       ].filter(Boolean).join('\n\n')
       let prompt
       try {
-        prompt = await llmChat({ clientId, system: REGLAS_FONDO, messages: [{ role: 'user', content: usuario }], maxTokens: 300, temperature: 0.8 })
+        prompt = await llmChat({ clientId, system: REGLAS_FONDO, messages: [{ role: 'user', content: usuario }], maxTokens: 300, temperature: 0.8, modelo: 'claude-haiku-5-5', esfuerzo: 'low' })
       } catch (err) {
         return res.status(err.statusCode || 502).json({ error: err.message || 'La IA no ha respondido' })
       }

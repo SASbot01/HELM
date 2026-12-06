@@ -14,6 +14,8 @@ import { ArrowLeft, Settings2 } from 'lucide-react'
 import { creadoresApi } from '../lib'
 import { agentsApi } from '../../agents/api'
 import { AGENTES, DEPARTAMENTOS } from '../../agents/agentes'
+
+const DEPARTAMENTOS_VISIBLES = ['contenido', 'ventas']
 import { MenuAgentes, MenuDepartamentos, CreadoresGrid } from '../../agents/Piezas'
 import Ficha from '../../agents/Ficha'
 import Equipo from '../../agents/Equipo'
@@ -51,7 +53,10 @@ export default function Agentes({ clientId, client }) {
 
   const cargarFicha = useCallback(() => creadoresApi.ficha(clientId, vista), [clientId, vista])
 
-  const visibles = AGENTES.filter(a => (!a.soloAdmin || esAdmin()) && (!a.soloPerfiles || a.soloPerfiles.includes(client?.slug)))
+  // Solo se enseñan los departamentos de contenido y de ventas (Alex, 21-nov-2026).
+  // Los demás agentes siguen en agentes.js: se ocultan aquí, no se borran.
+  const visibles = AGENTES.filter(a => DEPARTAMENTOS_VISIBLES.includes(a.departamento)
+    && (!a.soloAdmin || esAdmin()) && (!a.soloPerfiles || a.soloPerfiles.includes(client?.slug)))
   const departamentos = DEPARTAMENTOS
     .map(d => ({ ...d, agentes: visibles.filter(a => a.departamento === d.key) }))
     .filter(d => d.agentes.length)

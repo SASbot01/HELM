@@ -14,7 +14,8 @@
 //
 //   POST ?action=crear   { clientId, nombre, bytes, tipo, duracion, estilo_ref?, params? }
 //        duracion = la del <video> del navegador (s); estilo_ref = clave de
-//        ESTILOS_REFERENCIA; params = ajustes del estilo que mandan sobre todo
+//        ESTILOS_REFERENCIA (403 si el perfil tiene su lista y no está en
+//        ella: api/_lib/editor/referencias.js); params = ajustes del estilo que mandan sobre todo
 //        tipo = video/mp4, video/quicktime, video/x-m4v o video/3gpp(2) (si no, 415)
 //                                        → { edicion: { id, estado: 'subiendo', precio_eur, … } }
 //                                          402 sin saldo · 429 con 2 subiendo o en cola en el perfil,
@@ -36,7 +37,8 @@
 //   GET  ?action=estado  &clientId=&id=  → { edicion: { …lo mismo, plan: resumen del plan } }
 //   GET  ?action=descarga&clientId=&id=  → el MP4, como adjunto (con nosniff y una CSP que no deja ejecutar nada)
 //   GET  ?action=estilos &clientId=      → { estilos: [{ id, nombre, params, global }],
-//                                            porDefecto: { id, nombre, params, global } }
+//                                            porDefecto: { id, nombre, params, global },
+//                                            referencias: [claves de la galería que ve el perfil] | null (todas) }
 //   POST ?action=estilo  { clientId, params, nombre? }  → guarda el estilo del perfil
 //                                        → { estilo, porDefecto }
 //   POST ?action=borrar  { clientId, id }               → { ok: true }
@@ -80,6 +82,7 @@ import { esVideoMov, sondeaVideo, BYTES_CABECERA, NO_ES_MP4 } from './_lib/edito
 import { recibeTrozo, recibidosDe, cierraSubida, contestaError } from './_lib/subida-trozos.js'
 import { normalizaEstilo, ESTILO_POR_DEFECTO, EN_MARCHA } from '../src/agents/editor/estilo.js'
 import { ESTILOS_REFERENCIA } from '../src/agents/editor/estilos-referencia.js'
+import { clavesDelPerfil } from './_lib/editor/referencias.js'
 import { resumenDePlan } from './_lib/editor/plan.js'
 import { caducaSubidas, ABANDONADA, CADUCA_SUBIENDO_MS as CADUCA_SUBIENDO } from './_lib/editor/trabajo.js'
 import {
@@ -315,6 +318,9 @@ async function crear(req, res, { clientId, auth }) {
   if (b.estilo_ref != null && b.estilo_ref !== '') {
     referencia = ESTILOS_REFERENCIA.find(e => e.clave === String(b.estilo_ref)) || null
     if (!referencia) return res.status(400).json({ error: 'Ese estilo de referencia no existe.' })
+    // El perfil con su propia lista de estilos solo crea con los de su lista.
+    const claves = await clavesDelPerfil(clientId)
+    if (claves && !claves.includes(referencia.clave)) return res.status(403).json({ error: 'Ese estilo de edición no está disponible en este perfil.' })
   }
   if (b.params != null && (typeof b.params !== 'object' || Array.isArray(b.params))) return res.status(400).json({ error: 'Los ajustes del estilo no son válidos.' })
 
@@ -731,8 +737,8 @@ export default async function handler(req, res) {
 
     // ── GET ?action=estilos · POST ?action=estilo ──────────────────────────
     if (req.method === 'GET' && action === 'estilos') {
-      const { estilos, porDefecto } = await estilosDe(clientId)
-      return res.status(200).json({ estilos, porDefecto })
+      const [{ estilos, porDefecto }, referencias] = await Promise.all([estilosDe(clientId), clavesDelPerfil(clientId)])
+      return res.status(200).json({ estilos, porDefecto, referencias })
     }
 
     if (req.method === 'POST' && action === 'estilo') {

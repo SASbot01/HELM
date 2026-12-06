@@ -1,4 +1,4 @@
-// HELM — la web pública del producto: helm.s4sf.net/web (y la raíz del
+// HELM — la web pública del producto: helmm.app/web (y la raíz del
 // dominio del panel para quien entra sin sesión; con sesión, Raiz en main.jsx
 // le manda a /admin).
 //

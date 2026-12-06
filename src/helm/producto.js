@@ -1,6 +1,6 @@
 // HELM — tres productos sobre el mismo código, separados por dominio.
 //
-//   helm.s4sf.net         → HELM, para infoproductores y creadores.
+//   helmm.app         → HELM, para infoproductores y creadores.
 //   consultoria.s4sf.net  → el vertical de asesorías y despachos legales.
 //   scraper.s4sf.net      → solo el Scraper: la máquina de sacar leads, sola.
 //
@@ -68,6 +68,7 @@ export const PRODUCTOS = {
     secciones: [
       'informe',      // el director: facturación y cobros del despacho
       'crm',          // clientes del despacho, con su pipeline
+      'email',        // boletines y avisos a los clientes del despacho
       'fiscal',       // plazos, avisos y dirección — el corazón del vertical
       'servicios',    // catálogo: cuotas y servicios que presta
       'equipo',       // los asesores

@@ -20,7 +20,7 @@ const DIA = 86_400_000
 const fmtDia = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' })
 
 // La URL pública de HELM, igual que api/onboarding.js para el /alta.
-const BASE = () => (process.env.HELM_PUBLIC_URL || 'https://helm.s4sf.net').trim().replace(/\/$/, '')
+const BASE = () => (process.env.HELM_PUBLIC_URL || 'https://helmm.app').trim().replace(/\/$/, '')
 
 const primerNombre = (nombre) => String(nombre || '').trim().split(/\s+/)[0] || ''
 const seCreo = (r) => Boolean(r) && r.creada !== false

@@ -19,6 +19,9 @@
 //   GET    ?action=informe  &clientId=&dias=        → métricas guardadas y su estudio
 //   POST   ?action=link     { clientId, token }     → token de larga duración a mano
 //   POST   ?action=sync     { clientId, limite }    → refresca perfil y métricas
+//                                                     de las últimas publicaciones
+//   POST   ?action=sync     { clientId, completa }  → encola el repaso de TODAS las
+//                                                     guardadas (lo hace el worker)
 //   DELETE ?action=unlink   &clientId=
 import { supabase } from './lib/supabase.js'
 import { applyCors, rateLimit, getClientIp, writeAudit, signJwt, verifyJwt } from './_lib/auth.js'
@@ -26,11 +29,19 @@ import { requireProfileAccess } from './_lib/access.js'
 import {
   igAuthUrl, igRedirectUri, igCredsMissing, exchangeCode, exchangeLongLived,
   getPerfil, listMedia, getInsights, getIgConfig, saveIgConfig, getToken, maskToken, informeIg, suscribirMensajes,
-  altasYBajas,
+  altasYBajas, puedePublicar,
 } from './_lib/instagram.js'
+import { todasLasFilas } from './_lib/filas.js'
 
 const TABLA = 'helm_ig_media'
 const LIMITE_POR_DEFECTO = 60
+// La sincronización completa repasa todas las piezas guardadas, pero con dos
+// frenos. Uno de tamaño: a cuatro métricas a la vez son unas 200 piezas por
+// minuto, y el trabajo del worker tiene 15 (api/_lib/agentes/registro.js). Otro
+// de cuota: en cuanto Meta dice que va gastado el 80 %, se deja de pedir y lo
+// que falte se queda como estaba hasta la siguiente.
+const TOPE_COMPLETA = 1500
+const TOPE_DE_USO = 80
 
 // Origen público de la app, para volver del callback al panel del perfil.
 function appOrigin(req) {
@@ -81,13 +92,34 @@ function filaDe(clientId, media, insights) {
 
 // Las métricas se piden de cuatro en cuatro. En serie una cuenta con sesenta
 // piezas tarda casi un minuto (y se pasa del límite de la función); de golpe,
-// Meta responde con 429 y no se guarda nada.
-async function enTandas(items, tam, fn) {
+// Meta responde con 429 y no se guarda nada. `seguir` se pregunta antes de cada
+// tanda: si dice que no (la cuota), se devuelve lo que haya hasta ahí.
+async function enTandas(items, tam, fn, seguir = () => true) {
   const out = []
-  for (let i = 0; i < items.length; i += tam) {
+  for (let i = 0; i < items.length && seguir(); i += tam) {
     out.push(...await Promise.all(items.slice(i, i + tam).map(fn)))
   }
   return out
+}
+
+// ¿La fila guardada viene de una lectura entera? La lista mínima solo trae el
+// alcance: deja visitas = alcance y todo lo demás a cero.
+const esEntera = (f) => f.visitas !== f.alcance || f.guardados > 0 || f.compartidos > 0
+  || f.interacciones > 0 || f.retencion_media != null
+
+/**
+ * ¿Se guarda lo que ha dado Meta de esta pieza? Sí si es una lectura entera
+ * (trae `views`) o si la pieza es nueva. Lo que no se hace es pisar una pieza
+ * ya guardada con menos de lo que tenía: si Meta no ha dado nada (un fallo
+ * suyo, la cuota), la fila se queda como estaba en vez de ponerse a cero; y si
+ * solo ha dado el alcance, se guarda solo cuando lo guardado tampoco era más.
+ * Repasar cada día todas las piezas de una cuenta no puede costarle las cifras
+ * a ninguna.
+ */
+export function seGuarda(insights, guardada) {
+  if (!guardada || 'views' in (insights || {})) return true
+  if (!Object.keys(insights || {}).length) return false
+  return !esEntera(guardada)
 }
 
 // El día de Madrid, que es el de la cuenta. Aquí y no importado de
@@ -159,27 +191,68 @@ export async function rellenaSeguidores(clientId, token, seguidoresHoy, { hoy = 
 // foto de seguidores del día. La usan el botón de sincronizar del panel, la
 // sincronización del worker (api/_lib/metricas-ig.js) y el analista del equipo
 // de agentes (api/_lib/equipo.js), que la llama antes de comparar reels.
-export async function sincronizar(clientId, limite = LIMITE_POR_DEFECTO) {
+//
+// Con `completa` no se queda en las últimas `limite`: repasa TODAS las piezas
+// que HELM tiene guardadas de la cuenta, desde la más antigua (y lo que se haya
+// publicado después y no tuviera), y como poco las últimas `limite`. No trae lo
+// anterior a eso: el histórico empieza donde empezó. La hace el worker una vez
+// al día por cuenta (api/_lib/metricas-ig.js): una cuenta que publica quince
+// reels al día saca las de hace una semana de las últimas 90, y sin esto sus
+// cifras se quedaban en las de aquel día.
+export async function sincronizar(clientId, limite = LIMITE_POR_DEFECTO, { completa = false } = {}) {
   const { token, config } = await getToken(supabase, clientId)
+  const cuota = { uso: 0, agotada: false }
+  const hayCuota = () => !cuota.agotada && cuota.uso < TOPE_DE_USO
+  const deTabla = (error) => Object.assign(new Error(error.message), { code: error.code, tabla: true })
+
+  // Lo que ya hay guardado: dice hasta dónde llega una completa y evita pisar
+  // una lectura entera con una a medias (seGuarda).
+  let guardadas
+  try {
+    guardadas = new Map((await todasLasFilas(() => supabase.from(TABLA)
+      .select('id, media_id, publicado_en, visitas, alcance, guardados, compartidos, interacciones, retencion_media')
+      .eq('client_id', clientId).order('id', { ascending: true }))).map(f => [String(f.media_id), f]))
+  } catch (error) { throw deTabla(error) }
+  const fechas = [...guardadas.values()].map(f => f.publicado_en).filter(Boolean).sort()
+  const todas = Boolean(completa && fechas.length)
 
   const perfil = await getPerfil(token).catch(() => ({}))
-  const medias = await listMedia(token, limite)
-  const insights = await enTandas(medias, 4, (m) => getInsights(token, m).catch(() => ({})))
-  const filas = medias.map((m, i) => filaDe(clientId, m, insights[i] || {}))
+  const medias = todas
+    ? await listMedia(token, TOPE_COMPLETA, { desde: fechas[0], minimo: limite, cuota })
+    : await listMedia(token, limite, { cuota })
+  const insights = await enTandas(medias, 4, (m) => getInsights(token, m, { cuota }).catch(() => ({})), hayCuota)
+  // Si la cuota cortó las tandas, las piezas a las que no se llegó ni se miran.
+  const filas = []
+  insights.forEach((ins, i) => {
+    if (seGuarda(ins, guardadas.get(String(medias[i].id)))) filas.push(filaDe(clientId, medias[i], ins || {}))
+  })
 
-  if (filas.length) {
-    const { error } = await supabase.from(TABLA).upsert(filas, { onConflict: 'client_id,media_id' })
-    if (error) throw Object.assign(new Error(error.message), { code: error.code, tabla: true })
+  // De 200 en 200: con el texto de cada pieza, una completa de golpe son megas.
+  for (let i = 0; i < filas.length; i += 200) {
+    const { error } = await supabase.from(TABLA).upsert(filas.slice(i, i + 200), { onConflict: 'client_id,media_id' })
+    if (error) throw deTabla(error)
   }
 
+  const pendientes = medias.length - insights.length
+  // Una completa a la que no le ha llegado la cuota no cuenta como hecha: la
+  // siguiente del día lo vuelve a intentar. Dar con el tope de tamaño sí
+  // cuenta (repetirla no llegaría más lejos), y se dice cuántas quedan fuera.
+  const completaHecha = Boolean(completa) && !pendientes
+  const ultima = medias.at(-1)?.timestamp ? new Date(medias.at(-1).timestamp).toISOString() : null
+  const fueraDelTope = todas && ultima && medias.length >= TOPE_COMPLETA ? fechas.filter(f => new Date(f).toISOString() < ultima).length : 0
+  // La config se vuelve a leer justo antes de guardar: una completa tarda
+  // minutos, y si entretanto alguien reconecta la cuenta (token nuevo, permiso
+  // de publicar) no se le puede pisar con lo que había al empezar.
+  const ahora = (await getIgConfig(supabase, clientId))?.config || config
   await saveIgConfig(supabase, clientId, {
-    ...config,
-    username: perfil.username || config.username || null,
-    name: perfil.name || config.name || null,
-    picture: perfil.profile_picture_url || config.picture || null,
-    followers: perfil.followers_count ?? config.followers ?? null,
-    mediaCount: perfil.media_count ?? config.mediaCount ?? null,
+    ...ahora,
+    username: perfil.username || ahora.username || null,
+    name: perfil.name || ahora.name || null,
+    picture: perfil.profile_picture_url || ahora.picture || null,
+    followers: perfil.followers_count ?? ahora.followers ?? null,
+    mediaCount: perfil.media_count ?? ahora.mediaCount ?? null,
     lastSyncAt: new Date().toISOString(),
+    ...(completaHecha ? { lastFullSyncAt: new Date().toISOString() } : {}),
   })
   // Si getPerfil falló (va con .catch), lo de arriba es el número de antes: no es foto de hoy.
   const followersFresco = perfil.followers_count != null
@@ -189,13 +262,40 @@ export async function sincronizar(clientId, limite = LIMITE_POR_DEFECTO) {
     await rellenaSeguidores(clientId, token, perfil.followers_count)
   }
 
+  const sinTocar = insights.length - filas.length
   return {
     sincronizadas: filas.length,
+    ...(completa ? { completa: completaHecha } : {}),
+    // Piezas de las que Meta no ha dado una lectura entera: siguen con lo que tenían.
+    ...(sinTocar ? { sin_tocar: sinTocar } : {}),
+    // Piezas a las que no se ha llegado porque la cuota de Meta iba justa.
+    ...(pendientes ? { pendientes, cuota: cuota.agotada ? 'agotada' : `${cuota.uso} %` } : {}),
+    // Piezas guardadas más antiguas que las TOPE_COMPLETA que se repasan de una vez.
+    ...(fueraDelTope ? { fuera_del_tope: fueraDelTope } : {}),
     username: perfil.username || config.username || null,
     followers: perfil.followers_count ?? config.followers ?? null,
     followersFresco,
     lastSyncAt: new Date().toISOString(),
   }
+}
+
+/**
+ * Encola en el worker la sincronización completa de un perfil (repasar todas
+ * las piezas guardadas tarda minutos: no cabe en una petición del panel). La
+ * clave lleva la hora: pedirla dos veces seguidas no la repite, y entonces
+ * `encolada` vuelve en false. `piezas` son las que hay guardadas, que es lo que
+ * se va a repasar.
+ */
+export async function encolaCompleta(clientId, cuando = new Date()) {
+  const { data, error } = await supabase.from('agent_jobs').upsert({
+    tipo: 'metricas',
+    payload: { clientId, completa: true },
+    clave: `metricas:${clientId}:completa:${cuando.toISOString().slice(0, 13)}`,
+    estado: 'pendiente', max_intentos: 2, correr_tras: cuando.toISOString(),
+  }, { onConflict: 'clave', ignoreDuplicates: true }).select('id')
+  if (error) throw new Error(`No se pudo encolar la sincronización completa: ${error.message}`)
+  const { count } = await supabase.from(TABLA).select('id', { count: 'exact', head: true }).eq('client_id', clientId)
+  return { encolada: (data || []).length > 0, piezas: count ?? null }
 }
 
 export default async function handler(req, res) {
@@ -239,6 +339,9 @@ export default async function handler(req, res) {
       const corto = await exchangeCode(String(code).replace(/#_$/, ''), igRedirectUri(req))
       const largo = await exchangeLongLived(corto.access_token)
       const perfil = await getPerfil(largo.access_token).catch(() => ({}))
+      if (payload.esperado && perfil.username && perfil.username.toLowerCase() !== String(payload.esperado).toLowerCase()) {
+        return volver(payload.slug, { instagram: 'error', msg: `Has entrado como @${perfil.username}, pero este perfil es de @${payload.esperado}. Cierra sesión en Instagram, entra con @${payload.esperado} y vuelve a intentarlo.` })
+      }
       const prev = (await getIgConfig(supabase, payload.clientId))?.config || {}
 
       await saveIgConfig(supabase, payload.clientId, {
@@ -258,6 +361,8 @@ export default async function handler(req, res) {
         ...(payload.mensajes ? await suscribirMensajes(largo.access_token)
           .then(() => ({ mensajes: true, mensajesError: null, mensajesDesde: new Date().toISOString() }))
           .catch(e => ({ mensajes: false, mensajesError: e.message || 'Meta no ha dejado activar los mensajes' })) : {}),
+        // Si la conexión pidió permiso de publicación, se recuerda para el panel.
+        ...(payload.publicar ? { publicar: true, publicarDesde: new Date().toISOString() } : {}),
       })
       // La primera foto de seguidores, si Instagram ha dado el número.
       if (perfil.followers_count != null) await guardaSeguidores(payload.clientId, perfil.followers_count)
@@ -291,8 +396,11 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && action === 'status') {
       const row = await getIgConfig(supabase, clientId)
       const cfg = row?.config || {}
+      const linked = Boolean(row?.enabled && cfg.token)
       return res.status(200).json({
-        linked: Boolean(row?.enabled && cfg.token),
+        linked,
+        // Pregunta real a Meta (ver puedePublicar): true, false o null si no contesta.
+        publicar: linked ? await puedePublicar(cfg.token) : null,
         oauth: !igCredsMissing(),
         manual: Boolean(cfg.manual),
         username: cfg.username || null,
@@ -308,8 +416,11 @@ export default async function handler(req, res) {
 
     // ── GET ?action=informe ────────────────────────────────────────────────
     // Lee de la tabla, no de Meta: abrir la sección no gasta cuota.
+    // Todas las piezas del periodo, sin tope (antes 200: «Todo» y cualquier
+    // periodo con más piezas se quedaban cortos). Sin el texto entero de cada
+    // una, que la pantalla no pinta.
     if (req.method === 'GET' && action === 'informe') {
-      return res.status(200).json(await informeIg(supabase, clientId, { dias: req.query.dias, limite: 200 }))
+      return res.status(200).json(await informeIg(supabase, clientId, { dias: req.query.dias, textos: false }))
     }
 
     // ── GET ?action=auth-url ───────────────────────────────────────────────
@@ -322,8 +433,14 @@ export default async function handler(req, res) {
       // ?mensajes=1 lo pide el setter de Instagram: además de las métricas,
       // permiso para leer y contestar los DM de la cuenta.
       const mensajes = req.query.mensajes === '1'
-      const state = await signJwt({ kind: 'instagram-oauth', clientId, slug: client.slug, mensajes }, { expiresIn: 600 })
-      return res.status(200).json({ url: igAuthUrl({ state, redirectUri: igRedirectUri(req), mensajes }) })
+      // ?publicar=1 añade el permiso de publicar reels (instagram_business_content_publish).
+      const publicar = req.query.publicar === '1'
+      // Al reconectar para publicar, la cuenta que vuelva de Meta tiene que ser la
+      // misma que ya estaba: Instagram entra con la sesión que haya abierta en ese
+      // navegador, y sin esto se podría colgar otra cuenta de este perfil.
+      const esperado = publicar ? ((await getIgConfig(supabase, clientId))?.config?.username || null) : null
+      const state = await signJwt({ kind: 'instagram-oauth', clientId, slug: client.slug, mensajes, publicar, esperado }, { expiresIn: 600 })
+      return res.status(200).json({ url: igAuthUrl({ state, redirectUri: igRedirectUri(req), mensajes, publicar }) })
     }
 
     // ── POST ?action=link ──────────────────────────────────────────────────
@@ -374,6 +491,14 @@ export default async function handler(req, res) {
     }
 
     // ── POST ?action=sync ──────────────────────────────────────────────────
+    // Con `completa`, el repaso de todas las piezas guardadas: no se hace aquí
+    // (son minutos), se le encarga al worker y se contesta al momento.
+    if (req.method === 'POST' && action === 'sync' && req.body?.completa === true) {
+      if (!(await getIgConfig(supabase, clientId))?.config?.token) {
+        return res.status(400).json({ error: 'Este perfil no tiene Instagram conectado' })
+      }
+      return res.status(202).json(await encolaCompleta(clientId))
+    }
     if (req.method === 'POST' && action === 'sync') {
       const limite = Math.min(Math.max(Number(req.body?.limite) || LIMITE_POR_DEFECTO, 1), 200)
       try {

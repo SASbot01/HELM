@@ -10,6 +10,7 @@
 //   POST ?action=enviar         { clientId, conversacionId, texto }    → escribe una persona
 //   POST ?action=control        { clientId, conversacionId, estado }   → ia | humano | cerrada
 //   POST ?action=responder      { clientId, conversacionId }           → que conteste ya
+//   POST ?action=ejemplos       { clientId, ejemplos }  → guarda los chats de ejemplo y aprende el estilo
 //   POST ?action=probar         { clientId, mensajes, config? }        → simulador (gasta créditos)
 //
 // El motor está en api/_lib/setter-ig.js; los DM llegan por api/ig-webhook.js.
@@ -18,7 +19,7 @@ import { applyCors, rateLimit, getClientIp, writeAudit, signJwt } from './_lib/a
 import { requireProfileAccess } from './_lib/access.js'
 import { getIgConfig, igAuthUrl, igRedirectUri, igCredsMissing } from './_lib/instagram.js'
 import {
-  configDe, normalizaConfig, pensar, atender, enviarComo, dentroDeVentana, arrancaBarrido, AVISO_POR_DEFECTO, enlaceDe,
+  configDe, normalizaConfig, pensar, atender, enviarComo, dentroDeVentana, arrancaBarrido, AVISO_POR_DEFECTO, enlaceDe, aprendeEstilo, MAX_EJEMPLOS,
 } from './_lib/setter-ig.js'
 
 const RE_UUID = /^[0-9a-f-]{36}$/i
@@ -95,6 +96,20 @@ export default async function handler(req, res) {
         .upsert({ client_id: clientId, ...nueva, updated_at: new Date().toISOString(), updated_by: recorta(quien, 200) })
       if (error) return res.status(500).json({ error: 'No se pudo guardar: ' + error.message })
       await writeAudit({ clientId, action: 'setter-ig.config', req, metadata: { activo: nueva.activo, modo: nueva.modo, objetivo: nueva.objetivo } })
+      return res.status(200).json({ ok: true, config: await configDe(clientId) })
+    }
+
+    // ── POST ?action=ejemplos ──────────────────────────────────────────────
+    // Los chats de ejemplo del perfil y la guía de estilo que sale de ellos.
+    if (req.method === 'POST' && action === 'ejemplos') {
+      const ejemplos = recorta(req.body?.ejemplos, MAX_EJEMPLOS)
+      const estilo = ejemplos.trim() ? await aprendeEstilo(clientId, ejemplos) : ''
+      const { error } = await supabase.from('helm_setter_ig').upsert({
+        client_id: clientId, ejemplos, estilo, estilo_en: estilo ? new Date().toISOString() : null,
+        updated_at: new Date().toISOString(), updated_by: recorta(quien, 200),
+      })
+      if (error) return res.status(500).json({ error: 'No se pudo guardar: ' + error.message })
+      await writeAudit({ clientId, action: 'setter-ig.ejemplos', req, metadata: { caracteres: ejemplos.length } })
       return res.status(200).json({ ok: true, config: await configDe(clientId) })
     }
 

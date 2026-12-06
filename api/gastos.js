@@ -23,6 +23,7 @@ import { promisify } from 'node:util'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { SALTO } from './_lib/almacen.js'
 import { supabase } from './lib/supabase.js'
 import { applyCors, rateLimit, getClientIp } from './_lib/auth.js'
 import { requireProfileAccess } from './_lib/access.js'
@@ -130,12 +131,15 @@ export default async function handler(req, res) {
       const ruta = texto(body.ruta, 400)
       if (!clientId || !ruta) return res.status(400).json({ error: 'Faltan clientId y ruta' })
       await requireProfileAccess(req, clientId)
-      if (!ruta.startsWith(`${clientId}/gastos/`)) {
+      // La ruta la manda el navegador y storage-js no la codifica: con
+      // «<perfil>/gastos/../../…» la petición salía de la carpeta (y del
+      // almacén) con la clave de servicio. Tampoco «?» ni «#», que cortan la URL.
+      if (!ruta.startsWith(`${clientId}/gastos/`) || SALTO.test(ruta) || /[?#\0]/.test(ruta)) {
         return res.status(403).json({ error: 'Ruta no permitida' })
       }
 
       const { data: blob, error: dlErr } = await supabase.storage.from('helm').download(ruta)
-      if (dlErr) return res.status(404).json({ error: 'No se pudo leer el archivo: ' + dlErr.message })
+      if (dlErr) return res.status(404).json({ error: 'No se pudo leer el archivo' })
       const buffer = Buffer.from(await blob.arrayBuffer())
       if (buffer.length > MAX_OCR_MB * 1024 * 1024) {
         return res.status(413).json({ error: `El archivo pesa más de ${MAX_OCR_MB} MB` })

@@ -2,31 +2,35 @@
 // Se monta en /admin. Gestiona un perfil (cliente) a la vez, con selector arriba.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { LayoutDashboard, Users, TrendingUp, ClipboardList, Wallet, Link2, Settings, Plus, Rocket, Menu, X, Package, UserCog, PhoneCall, Layers, CalendarClock, CalendarRange, BookOpen, FileText, Receipt, ShieldCheck, Bot, Sunrise, Newspaper, LayoutGrid, LogOut, Target, Radar, Megaphone, BarChart3 } from 'lucide-react'
-import { listClients, createProfile, slugify, usersApi, brandOf } from './lib'
+import { LayoutDashboard, Users, TrendingUp, Wallet, Link2, Settings, Plus, Rocket, Menu, X, Package, UserCog, PhoneCall, Layers, CalendarClock, BookOpen, FileText, Receipt, ShieldCheck, Bot, Sunrise, LayoutGrid, LogOut, Target, Radar, Megaphone, BarChart3, Mail, Factory, Briefcase, Clapperboard, Share2 } from 'lucide-react'
+import { listClients, createProfile, slugify, usersApi, brandOf, perfilApi, creditosApi } from './lib'
 import { productoActual, seccionDelProducto, seccionSiempre } from './producto'
 import { Modal, Field, Input } from './ui'
 import Guia from './Guia'
+import CambiarPassword from './CambiarPassword'
 import Perfiles from './Perfiles'
+import { esPropio, agenciaDeSesion } from './perfilesPropios'
 import Notificaciones from './Notificaciones'
 import Informe from './views/Informe'
 import Metricas from './views/Metricas'
 import Onboarding from './views/Onboarding'
 import Agentes from './views/Agentes'
 import MiDia from './views/MiDia'
-import Noticias from './views/Noticias'
 import RadarView from './views/Radar.jsx'
-import Roadmap from './views/Roadmap.jsx'
+import Fabrica from './views/Fabrica.jsx'
 import Ads from './views/Ads.jsx'
+import Reels from './views/Reels.jsx'
+import Redes from './views/Redes.jsx'
 import Lienzo from './Lienzo'
 import Llamadas from './views/Llamadas'
 import Crm from './views/Crm'
+import EmailMarketing from './views/EmailMarketing.jsx'
 import Servicios from './views/Servicios'
 import Documentos from './views/Documentos'
 import Gastos from './views/Gastos'
 import Equipo from './views/Equipo'
+import AdminComercial from './views/AdminComercial'
 import Ventas from './views/Ventas'
-import Diario from './views/Diario'
 import Finanzas from './views/Finanzas'
 import Enlaces from './views/Enlaces'
 import Secciones from './views/Secciones'
@@ -42,20 +46,34 @@ import './theme.css'
 // Secciones privadas: solo las ve el perfil cuyo slug se indica.
 const PRIVADAS = { radar: 'silvestre' }
 
+// Secciones solo para quien MANDA en el perfil (plataforma, administrador de la
+// agencia, nivel propietario/admin o dueño), pase lo que pase en los permisos
+// por rol: un comercial no debe ver los números de sus compañeros. El servidor
+// lo vuelve a exigir (mandaEnPerfil en api/_lib/access.js).
+const SOLO_ADMIN = new Set(['comercial'])
+
 const NAV = [
   // El avatar de ventas (antes «Avatar del cliente», con entrada propia) vive
   // ahora dentro del Informe, en su pestaña: es otra forma de mirar el negocio.
   { key: 'informe', tono: 'oro', label: 'Informe', icon: LayoutDashboard, title: 'Informe', sub: 'Resumen del negocio', C: Informe },
   { key: 'onboarding', tono: 'azul', label: 'Onboarding', icon: Rocket, title: 'Onboarding', sub: 'Alimenta a tu IA y trae tu sistema', C: Onboarding },
   { key: 'crm', tono: 'azul', label: 'CRM', icon: Users, title: 'CRM', sub: 'Tus contactos y pipeline', C: Crm },
+  // Email marketing: campañas de correo al CRM por la cuenta de Resend del
+  // perfil. Va detrás del CRM porque es de donde sale su audiencia.
+  { key: 'email', tono: 'azul', label: 'Email marketing', icon: Mail, title: 'Email marketing', sub: 'Campañas de correo a tus contactos, con sus bajas', C: EmailMarketing },
   // Radar: privado, solo para el perfil silvestre (se gatea por slug en `puede`).
   { key: 'radar', tono: 'rojo', label: 'Radar', icon: Radar, title: 'Radar', sub: 'Tecnología e ideas nuevas para investigar', C: RadarView },
   { key: 'servicios', tono: 'oro', label: 'Servicios', icon: Package, title: 'Servicios', sub: 'El catálogo que lo conecta todo', C: Servicios },
   { key: 'documentos', tono: 'oro', label: 'Documentos', icon: FileText, title: 'Documentos', sub: 'Facturas, presupuestos y material comercial', C: Documentos },
   { key: 'gastos', tono: 'oro', label: 'Gastos', icon: Receipt, title: 'Gastos', sub: 'Facturas de compra, con captura por IA', C: Gastos },
   { key: 'equipo', tono: 'azul', label: 'Equipo', icon: UserCog, title: 'Equipo y perfiles', sub: 'Quién es quién, cómo se le paga y su contrato', C: Equipo },
+  // Administración comercial: el Ranking de Equipo al detalle (contactos por
+  // día, llamadas, demos, ventas y conversión de cada comercial). Solo la ve
+  // quien manda en el perfil (SOLO_ADMIN, abajo); api/comercial.js lo exige.
+  { key: 'comercial', tono: 'azul', label: 'Admin. comercial', icon: Briefcase, title: 'Administración comercial', sub: 'La actividad del CRM de cada comercial, día a día', C: AdminComercial },
   { key: 'ventas', tono: 'oro', label: 'Ventas', icon: TrendingUp, title: 'Ventas', sub: 'Reporte de ventas', C: Ventas },
-  { key: 'diario', tono: 'azul', label: 'Diario', icon: ClipboardList, title: 'Diario', sub: 'Reportes de closer y setter', C: Diario },
+  // Diario se retiró (21-nov-2026): lo cubre Administración comercial. La vista
+  // (views/Diario.jsx) y la tabla reports siguen, porque Admin. comercial lee reports.events.
   { key: 'finanzas', tono: 'oro', label: 'Finanzas', icon: Wallet, title: 'Finanzas', sub: 'Ingresos, gastos y balance', C: Finanzas },
   // El Chat se retiró: los guiones y el copy se piden a Claude por el conector
   // (api/mcp). api/chat.js sigue vivo porque lo usan Telegram, el Copiloto
@@ -72,16 +90,22 @@ const NAV = [
   // las busca cada mañana, salvo en los perfiles a demanda (brevesADemanda en
   // api/_lib/noticias-perfiles.js), que solo buscan al pulsar «Buscar ahora».
   // Nace apagada: solo la quiere quien hace contenido de eso.
-  { key: 'noticias', tono: 'rojo', label: 'Noticias', icon: Newspaper, title: 'Noticias', sub: 'Las tres del día de IA y ciberseguridad', C: Noticias },
+  // Noticias se retiró del menú (Alex, 21-nov-2026). Sus datos se quedan en la base.
   { key: 'contenido', tono: 'rojo', label: 'Agentes', icon: Bot, title: 'Agentes', sub: 'Tus agentes de IA y los creadores que estudian', C: Agentes },
   // Roadmap semestral: el plan de contenido+ads a seis meses (mes → semana → día).
   // Fase 1: muestra la estructura compartida; la Fase 2 la rellena un agente por cliente.
-  { key: 'roadmap', tono: 'rojo', label: 'Roadmap', icon: CalendarRange, title: 'Roadmap semestral', sub: 'El plan del negocio a seis meses', C: Roadmap },
-  { key: 'ads', tono: 'rojo', label: 'Ads', icon: Megaphone, title: 'Ads', sub: 'Tus anuncios y su test de 5 días', C: Ads },
+  // Roadmap se retiró del menú (Alex, 21-nov-2026). Sus datos se quedan en la base.
+  // Reels: publicar en la cuenta de Instagram del perfil, los publicados con
+  // sus métricas, y la cola de reels de prueba y sus 5 variantes (api/reels.js).
+  { key: 'reels', tono: 'rojo', label: 'Reels', icon: Clapperboard, title: 'Reels', sub: 'Publica, mide y multiplica en reels de prueba lo que funciona', C: Reels },
+  // Redes: conectar X, YouTube, TikTok y LinkedIn y publicar en ellas los mismos
+  // reels que van a Instagram (api/redes.js).
+  { key: 'redes', tono: 'rojo', label: 'Redes', icon: Share2, title: 'Redes', sub: 'X, YouTube Shorts, TikTok y LinkedIn: conecta las cuentas y publica tus reels', C: Redes },
+  { key: 'ads', tono: 'rojo', label: 'Ads', icon: Megaphone, title: 'Ads', sub: 'Métricas de tus anuncios y estudio de la Ads Library', C: Ads },
   // Informe de contenido: lo que pasó con lo publicado. Nace encendida en todos
   // los perfiles: sin Instagram conectado enseña lo que trae y cómo pedirlo.
   { key: 'metricas', tono: 'rojo', label: 'Informe de contenido', icon: BarChart3, title: 'Informe de contenido', sub: 'Qué ha funcionado en Instagram y qué repetir', C: Metricas },
-  { key: 'llamadas', tono: 'azul', label: 'Llamadas', icon: PhoneCall, title: 'Llamadas', sub: 'Tu agenda de Google, con lo que pasó en cada una', C: Llamadas },
+  { key: 'llamadas', tono: 'azul', label: 'Llamadas', icon: PhoneCall, title: 'Llamadas', sub: 'Tu agenda y lo que se habló en cada llamada', C: Llamadas },
   { key: 'enlaces', tono: 'rojo', label: 'Enlaces', icon: Link2, title: 'Enlaces', sub: 'Las URLs del negocio, a mano', C: Enlaces },
   // Archivos se retiró: los archivos del negocio se llevan en Drive.
   { key: 'fiscal', tono: 'oro', label: 'Fiscal', icon: CalendarClock, title: 'Fiscal', sub: 'Plazos y modelos de tus clientes', C: Fiscal },
@@ -97,6 +121,12 @@ const NAV = [
 // volver a encenderlo. Sin esto se quedaba apagado para siempre.
 const AVATAR = { key: 'avatar', tono: 'oro', label: 'Avatar de ventas', icon: Target, title: 'Avatar de ventas', sub: 'La pestaña del Informe con tu cliente tipo, sacado del CRM' }
 const CATALOGO = NAV.flatMap(n => (n.key === 'informe' ? [n, AVATAR] : [n]))
+
+// La Fábrica: los procesos internos que la PLATAFORMA lleva sobre cada perfil.
+// No está en NAV (no pasa por los permisos de cliente ni se enciende en
+// Secciones): es solo de la plataforma, en todos los perfiles, y se inyecta a
+// mano más abajo. Con forma de «plugin» (View/name/desc) porque no está en NAV.
+const FABRICA = { key: 'fabrica', tono: 'plata', name: 'Fábrica', desc: 'Los procesos internos de este perfil · privado de la plataforma', icon: Factory, View: Fabrica }
 
 // El menú no es una lista: es un esquema de tres ramas, y cada rama tiene su
 // color de borde. Ese mismo color tiñe la cabecera y los paneles de la sección
@@ -255,9 +285,25 @@ export default function HelmApp() {
   // Las sesiones antiguas no guardan nivel ni rol, y esas sí la ven (era el
   // comportamiento de antes).
   const mandaEnTodo = accesoTotal(clientSession?.level) || !clientSession?.teamRole
+  // Como mandaEnPerfil del servidor: quien no es cliente (superadmin), el nivel
+  // de acceso total, el dueño, o un acceso antiguo sin nivel ni oficio.
+  const mandaEnPerfil = !isClient || accesoTotal(clientSession?.level) || clientSession?.teamRole === 'dueno'
+    || (!clientSession?.level && !clientSession?.teamRole)
   const pendingGuide = isClient && Boolean(clientSession) && clientSession.guideSeen !== true && mandaEnTodo
   const [guideDone, setGuideDone] = useState(() => !pendingGuide)
   const [showGuide, setShowGuide] = useState(() => pendingGuide)
+
+  // Acceso con contraseña por defecto: antes de dejarle tocar nada, se le
+  // obliga a ponerse una propia. El flag viaja desde el login (mustChangePassword).
+  const pendingPass = isClient && Boolean(clientSession) && clientSession.mustChangePassword === true
+  const [mustPass, setMustPass] = useState(() => pendingPass)
+  function finishPass() {
+    setMustPass(false)
+    try {
+      const c = JSON.parse(localStorage.getItem('bw_client') || 'null')
+      if (c) { c.mustChangePassword = false; localStorage.setItem('bw_client', JSON.stringify(c)) }
+    } catch { /* sesión corrupta: el servidor ya limpió el flag */ }
+  }
 
   function finishGuide() {
     usersApi.guideDone().catch(() => {})
@@ -283,27 +329,51 @@ export default function HelmApp() {
     }
   }
 
-  // Cambiar de perfil desde el selector = cambiar de URL.
-  function goToClient(id) {
+  // Cambiar de perfil desde el selector. Un superadmin solo cambia de URL. Una
+  // cuenta de equipo con acceso a varios perfiles reemite el token (su nivel es
+  // el del perfil nuevo): hasta que no lo tiene, no se navega, o el panel
+  // pediría datos de un perfil para el que el token aún no vale. Se recarga para
+  // releer la sesión nueva de localStorage sin reconciliar el estado a mano.
+  async function goToClient(id) {
     const c = clients.find(x => x.id === id)
-    if (c) navigate('/' + c.slug)
-    else selectClient(id)
+    if (!c) return selectClient(id)
+    if (isClient) {
+      if (id === clientId) return
+      try {
+        const { token, user } = await perfilApi.cambiar(id)
+        if (token) localStorage.setItem('bw_admin_jwt', token)
+        localStorage.setItem('bw_client', JSON.stringify({
+          email: user.email, name: user.name, clientId: user.clientId,
+          clientName: user.clientName, clientSlug: user.clientSlug, guideSeen: true,
+          teamRole: user.teamRole || null, level: user.level || null, helmTeamId: user.helmTeamId || null,
+        }))
+        localStorage.setItem(LAST_CLIENT_KEY, user.clientId)
+      } catch (err) {
+        window.alert(err.message || 'No se pudo cambiar de perfil')
+        return
+      }
+      window.location.assign('/' + c.slug)
+      return
+    }
+    navigate('/' + c.slug)
   }
 
   // Carga la lista de perfiles y restaura el último seleccionado.
   async function refreshClients(preferId) {
-    const all = await listClients()
-    // El cliente solo ve el suyo, pase lo que pase.
-    const cs = isClient ? all.filter(c => c.id === clientSession.clientId) : all
+    let cs
+    if (isClient) {
+      // Una cuenta de equipo puede tener acceso a VARIOS perfiles: el suyo de
+      // origen más aquellos donde la hayan añadido al equipo. La lista la da el
+      // servidor (mis-perfiles); si fallara, al menos el suyo de origen.
+      const r = await perfilApi.mios().catch(() => null)
+      cs = (r?.perfiles && r.perfiles.length)
+        ? r.perfiles
+        : (await listClients()).filter(c => c.id === clientSession.clientId)
+    } else {
+      cs = await listClients()
+    }
     setClients(cs)
     setLoadingClients(false)
-
-    // Un cliente que se cuele en el slug de otro perfil vuelve al suyo.
-    if (isClient && urlSlug && cs[0] && urlSlug !== cs[0].slug) {
-      navigate('/' + cs[0].slug, { replace: true })
-      selectClient(cs[0].id)
-      return cs
-    }
 
     // El administrador que entra sin slug (/admin) no cae en ningún perfil:
     // ve el tablero con todos y elige él.
@@ -311,9 +381,15 @@ export default function HelmApp() {
 
     const bySlug = urlSlug ? cs.find(c => c.slug === urlSlug) : null
     const saved = preferId || localStorage.getItem(LAST_CLIENT_KEY)
-    const pick = bySlug || (isClient ? cs[0] : (cs.find(c => c.id === saved) || cs[0]))
+    // Un cliente que entra por el slug de un perfil al que SÍ tiene acceso se
+    // queda ahí; si el slug no es ninguno de los suyos, va a su perfil por
+    // defecto (el guardado, su de origen, o el primero).
+    const pordefecto = isClient
+      ? (cs.find(c => c.id === saved) || cs.find(c => c.id === clientSession.clientId) || cs[0])
+      : (cs.find(c => c.id === saved) || cs[0])
+    const pick = bySlug || pordefecto
     selectClient(pick ? pick.id : null)
-    // Sin slug en la URL (o con uno que no existe): la fijamos al perfil elegido.
+    // Sin slug en la URL (o con uno que no es suyo): la fijamos al perfil elegido.
     if (pick && urlSlug !== pick.slug) navigate('/' + pick.slug, { replace: true })
     return cs
   }
@@ -330,6 +406,17 @@ export default function HelmApp() {
   // que se pinta la barra lateral.
   const client = useMemo(() => clients.find(c => c.id === clientId) || null, [clients, clientId])
   const marca = brandOf(client)
+
+  // El selector de arriba enseña lo mismo que el tablero: los perfiles de la
+  // agencia de la sesión (ver perfilesPropios). La plataforma recibe los de
+  // todas, pero esos se abren desde /plataforma. `clients` se queda entero para
+  // que /<slug> resuelva también un perfil de otra agencia, y ese, mientras
+  // está abierto, sale en el selector para que diga dónde estás.
+  const agenciaSesion = useMemo(() => agenciaDeSesion(), [])
+  const enSelector = useMemo(
+    () => clients.filter(c => c.id === clientId || esPropio(c, agenciaSesion)),
+    [clients, clientId, agenciaSesion],
+  )
 
   // Guardar la marca en Ajustes tiene que verse arriba a la izquierda al
   // instante, sin recargar ni volver a pedir la lista de perfiles.
@@ -351,6 +438,8 @@ export default function HelmApp() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
     if (q.get('google') || q.get('instagram')) setView('ajustes')
+    // Vuelta del permiso de X, YouTube, TikTok o LinkedIn (api/redes.js).
+    else if (q.get('red') && q.get('conexion')) setView('redes')
   }, [])
 
   function logout() {
@@ -388,6 +477,15 @@ export default function HelmApp() {
     return () => { vivo = false }
   }, [clientId])
 
+  // La Fábrica (procesos internos) solo la ve la PLATAFORMA, no un superadmin de
+  // agencia ni un cliente. El saldo ya dice si esta sesión es de plataforma; se
+  // pide una vez y gatea el recuadro. El endpoint lo vuelve a exigir (requirePlataforma).
+  const [esPlataforma, setEsPlataforma] = useState(false)
+  useEffect(() => {
+    if (isClient) return
+    creditosApi.saldo().then(r => setEsPlataforma(r?.plataforma === true)).catch(() => {})
+  }, [isClient])
+
   // Tres filtros, y en este orden: qué secciones EXISTEN en este producto (el
   // calendario de contenido no pinta nada en un despacho, ni encendiéndolo),
   // qué usa este negocio, y qué puede ver este rol. El primero manda sobre los
@@ -396,11 +494,12 @@ export default function HelmApp() {
     (key) => seccionDelProducto(key)
       // Las privadas (Radar) solo las ve su perfil, por slug.
       && (!PRIVADAS[key] || client?.slug === PRIVADAS[key])
+      && (!SOLO_ADMIN.has(key) || mandaEnPerfil)
       // `seccionSiempre` es para lo que ES el producto (el Scraper en
       // scraper.s4sf.net): apagarlo dejaría el dominio en una pantalla vacía.
       && (seccionSiempre(key) || seccionEncendida(secciones, key))
       && puedeVer(visible, clientSession?.teamRole, key, clientSession?.level),
-    [secciones, visible, clientSession, client],
+    [secciones, visible, clientSession, client, mandaEnPerfil],
   )
 
   async function toggleSeccion(key) {
@@ -456,9 +555,12 @@ export default function HelmApp() {
 
   // La vista activa puede ser del núcleo o de un plugin. Una sección que no le
   // corresponde no se abre ni escribiendo la URL: cae en la primera que sí.
-  const coreCurrent = coreNav.find(n => n.key === view)
-  const pluginCurrent = !coreCurrent ? PLUGIN_MAP[view] : null
-  const current = coreCurrent || (pluginCurrent && pluginNav.includes(pluginCurrent) ? pluginCurrent : null) || coreNav[0]
+  // La Fábrica no está en NAV ni en los plugins: es solo de la plataforma y se
+  // resuelve aquí. Si no eres plataforma, /fabrica cae en la primera sección.
+  const fabricaCurrent = (!isClient && esPlataforma && view === 'fabrica') ? FABRICA : null
+  const coreCurrent = fabricaCurrent ? null : coreNav.find(n => n.key === view)
+  const pluginCurrent = !coreCurrent && !fabricaCurrent ? PLUGIN_MAP[view] : null
+  const current = fabricaCurrent || coreCurrent || (pluginCurrent && pluginNav.includes(pluginCurrent) ? pluginCurrent : null) || coreNav[0]
   const isPlugin = !NAV.includes(current)
   const View = isPlugin ? current.View : current.C
   const title = isPlugin ? current.name : current.title
@@ -533,6 +635,17 @@ export default function HelmApp() {
               </div>
             </div>
           )}
+          {/* La Fábrica: los procesos internos sobre este perfil. Solo la ve la
+              plataforma (esPlataforma), en todos los perfiles, y no se enciende
+              en Secciones: es herramienta de la casa, no del negocio. */}
+          {!isClient && esPlataforma && (
+            <div className="helm-grupo" data-tono="plata">
+              <div className="helm-grupo-cab">Procesos</div>
+              <div className="helm-grupo-grid">
+                {recuadro('fabrica', Factory, 'Fábrica')}
+              </div>
+            </div>
+          )}
           <div className="helm-side-foot">
             {/* Lo de la cuenta y no del negocio: se toca de uvas a peras y
                 estorbaba en medio de las secciones. */}
@@ -572,15 +685,23 @@ export default function HelmApp() {
             <div className="helm-top-actions">
               {clientId && <Notificaciones key={clientId} clientId={clientId} onNavigate={go} />}
               {isClient ? (
-                <span className="helm-badge">{marca.name}</span>
+                // Con acceso a varios perfiles, un selector para saltar entre
+                // ellos; con uno solo, la insignia de siempre.
+                clients.length > 1 ? (
+                  <select className="helm-select" value={clientId || ''} onChange={e => goToClient(e.target.value)} aria-label="Cambiar de perfil">
+                    {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                ) : (
+                  <span className="helm-badge">{marca.name}</span>
+                )
               ) : (
                 <>
                   <button className="helm-btn" onClick={() => navigate('/admin')} title="Ver todos los perfiles">
                     <LayoutGrid size={16} /> Perfiles
                   </button>
-                  {clients.length > 0 && (
+                  {enSelector.length > 0 && (
                     <select className="helm-select" value={clientId || ''} onChange={e => goToClient(e.target.value)}>
-                      {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      {enSelector.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </select>
                   )}
                   <button className="helm-btn" onClick={() => setShowNew(true)}>
@@ -634,7 +755,8 @@ export default function HelmApp() {
       )}
 
       {showNew && <NewProfileModal onClose={() => setShowNew(false)} onCreated={onCreated} />}
-      {showGuide && <Guia onFinish={finishGuide} onClose={() => setShowGuide(false)} />}
+      {mustPass && <CambiarPassword email={clientSession?.email} onDone={finishPass} />}
+      {showGuide && !mustPass && <Guia onFinish={finishGuide} onClose={() => setShowGuide(false)} />}
       {isClient && !guideDone && !showGuide && (
         <button className="helm-guide-fab" onClick={() => setShowGuide(true)} aria-label="Completar la guía de bienvenida">
           !

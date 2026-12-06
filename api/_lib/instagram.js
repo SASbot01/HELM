@@ -17,6 +17,7 @@
 // mientras alguien entre en la sección de vez en cuando. Vive en
 // `user_integrations` (service='instagram'), que tiene RLS negando al rol
 // anónimo: el navegador nunca lo ve.
+import { todasLasFilas } from './filas.js'
 
 const API = 'https://graph.instagram.com'
 const VERSION = 'v23.0'
@@ -31,6 +32,12 @@ export const IG_SCOPES = ['instagram_business_basic', 'instagram_business_manage
 // contestar los DM. Solo se pide al encender el setter, no al conectar para
 // métricas: es el permiso que más mira Meta en la revisión de la app.
 export const IG_SCOPES_MENSAJES = [...IG_SCOPES, 'instagram_business_manage_messages']
+// Para PUBLICAR reels desde HELM (crearContenedorReel/publicarContenedor, abajo).
+// Es un permiso avanzado: en modo desarrollo solo funciona con cuentas que sean
+// tester/rol de la app; para cuentas de clientes hace falta App Review +
+// verificación de empresa de Meta. Va en un scope aparte y opt-in (flag
+// `publicar`), para no tocar las conexiones solo-métricas que ya existen.
+export const IG_SCOPES_PUBLICAR = [...IG_SCOPES, 'instagram_business_content_publish']
 
 export const igCredsMissing = () => !process.env.IG_APP_ID || !process.env.IG_APP_SECRET
 
@@ -41,6 +48,10 @@ class IgError extends Error {
   }
 }
 
+// Lo que se enseña cuando Meta ya no acepta el token (lo ha cancelado o ha
+// caducado): su texto viene en inglés y no dice qué hacer.
+const IG_CADUCADO = 'Meta ha cancelado el permiso de Instagram de este perfil. Vuelve a conectarlo en Ajustes → Integraciones → Instagram.'
+
 // La URL que Meta tiene registrada como redirect. Debe coincidir carácter a
 // carácter con la del panel, así que manda la variable de entorno y lo demás es
 // deducción para desarrollo.
@@ -50,9 +61,11 @@ class IgError extends Error {
 // parámetros. De ahí que exista api/instagram/callback.js.
 export function igRedirectUri(req) {
   const path = '/api/instagram/callback'
-  if (process.env.HELM_PUBLIC_URL) {
-    return `${process.env.HELM_PUBLIC_URL.replace(/\/$/, '')}${path}`
-  }
+  // HELM_OAUTH_URL: el dominio que Meta tiene registrado, si no es (todavía)
+  // el público. Existe por la mudanza a helmm.app; al registrar allí el
+  // redirect, se quita y manda HELM_PUBLIC_URL.
+  const base = process.env.HELM_OAUTH_URL || process.env.HELM_PUBLIC_URL
+  if (base) return `${base.trim().replace(/\/$/, '')}${path}`
   const fwdHost = req?.headers?.['x-forwarded-host']
   if (fwdHost) return `${req.headers['x-forwarded-proto'] || 'https'}://${fwdHost}${path}`
   try {
@@ -62,36 +75,83 @@ export function igRedirectUri(req) {
   return `${req?.headers?.['x-forwarded-proto'] || 'http'}://${req?.headers?.host || 'localhost:5173'}${path}`
 }
 
-export function igAuthUrl({ state, redirectUri, mensajes = false }) {
+export function igAuthUrl({ state, redirectUri, mensajes = false, publicar = false }) {
+  const scopes = new Set(IG_SCOPES)
+  if (mensajes) for (const s of IG_SCOPES_MENSAJES) scopes.add(s)
+  if (publicar) for (const s of IG_SCOPES_PUBLICAR) scopes.add(s)
   const q = new URLSearchParams({
     client_id: process.env.IG_APP_ID || '',
     redirect_uri: redirectUri,
-    scope: (mensajes ? IG_SCOPES_MENSAJES : IG_SCOPES).join(','),
+    scope: [...scopes].join(','),
     response_type: 'code',
     state,
   })
   return `${OAUTH_AUTH}?${q}`
 }
 
+// La cuota de Meta. En esta API es por cuenta y por 24 horas (4.800 llamadas
+// por cada impresión que haya tenido la cuenta en ese tiempo), y cada respuesta
+// dice cuánto va gastado, en tanto por ciento, en una cabecera: `x-app-usage`
+// en graph.instagram.com (hoy {"call_volume":0,"cpu_time":0}) y
+// `x-business-use-case-usage` en la Graph API de negocio. Se mira la cifra más
+// alta que venga, se llame como se llame. null si la respuesta no lo dice.
+const CABECERAS_DE_USO = ['x-app-usage', 'x-business-use-case-usage']
+const CIFRAS_DE_USO = /^(call_count|call_volume|total_cputime|cpu_time|total_time)$/
+export function usoDeCuota(headers) {
+  let max = null
+  const mira = (v) => {
+    if (!v || typeof v !== 'object') return
+    for (const [k, x] of Object.entries(v)) {
+      if (x && typeof x === 'object') mira(x)
+      else if (CIFRAS_DE_USO.test(k) && Number.isFinite(Number(x))) max = Math.max(max ?? 0, Number(x))
+    }
+  }
+  for (const h of CABECERAS_DE_USO) {
+    try { mira(JSON.parse(headers?.get?.(h) || 'null')) } catch { /* cabecera que no es JSON: no dice nada */ }
+  }
+  return max
+}
+// Los códigos con los que Meta dice «has llamado demasiado» (80002 es el de
+// Instagram; 4, 17, 32 y 613, los de la plataforma).
+const CODIGOS_DE_CUOTA = new Set([4, 17, 32, 613, 80002])
+
 async function pedir(url, opciones = {}) {
+  // `timeoutMs` no es de fetch, es nuestro: deja dar más margen a una llamada
+  // lenta (publicar) sin subírselo a todas. `cuota` tampoco: es el cuaderno
+  // { uso, agotada } de quien hace muchas llamadas seguidas (la sincronización),
+  // para saber cuándo parar.
+  const { timeoutMs = TIMEOUT_MS, cuota, ...resto } = opciones
   const ctrl = new AbortController()
-  const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+  const t = setTimeout(() => ctrl.abort(), timeoutMs)
   let r
   try {
-    r = await fetch(url, { ...opciones, signal: ctrl.signal })
+    r = await fetch(url, { ...resto, signal: ctrl.signal })
   } catch (err) {
-    throw new IgError(err.name === 'AbortError' ? 'Instagram no responde' : `No se ha podido hablar con Instagram: ${err.message}`, 502)
+    // Sin respuesta NO es lo mismo que «no»: la petición pudo llegar a Meta y
+    // hacerse igualmente. Quien llama a algo que escribe lo tiene que saber.
+    const e = new IgError(err.name === 'AbortError' ? 'Instagram no responde' : `No se ha podido hablar con Instagram: ${err.message}`, 502)
+    e.sinRespuesta = true
+    throw e
   } finally {
     clearTimeout(t)
   }
   const data = await r.json().catch(() => ({}))
+  if (cuota) {
+    const uso = usoDeCuota(r.headers)
+    if (uso != null) cuota.uso = uso
+  }
   if (!r.ok) {
     // Meta devuelve el motivo en error.message; el código dice si es cosa del
     // token (hay que volver a enlazar) o de la petición (es cosa nuestra).
     const msg = data?.error?.message || data?.error_message || `Error ${r.status}`
     const code = Number(data?.error?.code)
     const caducado = r.status === 401 || code === 190 || code === 102
-    throw new IgError(msg, caducado ? 401 : (r.status || 502))
+    const e = new IgError(caducado ? IG_CADUCADO : msg, caducado ? 401 : (r.status || 502))
+    if (!caducado && (r.status === 429 || CODIGOS_DE_CUOTA.has(code))) {
+      e.cuota = true
+      if (cuota) cuota.agotada = true
+    }
+    throw e
   }
   return data
 }
@@ -136,6 +196,21 @@ export async function refreshLongLived(token) {
 
 const CAMPOS_PERFIL = 'user_id,username,name,profile_picture_url,followers_count,follows_count,media_count'
 
+// ¿Este token puede PUBLICAR? Se pregunta a Meta y no al flag `publicar` de la
+// config: ese flag solo se pone al conectar con ?publicar=1, y hay cuentas que
+// tienen el permiso aunque se conectaran por otra vía. content_publishing_limit
+// solo responde si el token tiene instagram_business_content_publish; es de
+// lectura y no gasta cuota. true/false, o null si Meta no contesta.
+export async function puedePublicar(token) {
+  try {
+    await pedir(`${API}/${VERSION}/me/content_publishing_limit?${q({ fields: 'quota_usage', access_token: token })}`, { timeoutMs: 6000 })
+    return true
+  } catch (err) {
+    if (err.sinRespuesta || err.statusCode === 401 || err.statusCode >= 500) return null
+    return false
+  }
+}
+
 export async function getPerfil(token) {
   return pedir(`${API}/${VERSION}/me?${q({ fields: CAMPOS_PERFIL, access_token: token })}`)
 }
@@ -151,13 +226,24 @@ const CAMPOS_MEDIA = [
  * Se pide de 25 en 25 aunque la API admita más: con el límite alto Meta corta
  * la respuesta cuando alguna pieza no tiene todos los campos y devuelve un
  * error genérico imposible de depurar.
+ *
+ * Con `desde` (una fecha) se para al llegar a ella en vez de a un número: es
+ * lo que usa la sincronización completa para repasar todo lo que HELM tiene
+ * guardado sin traerse lo de antes. Instagram las da de la más nueva a la más
+ * antigua, así que en cuanto una página pasa de esa fecha ya no hay que seguir.
+ * `limite` sigue mandando como tope, y `minimo` como suelo: aunque la fecha
+ * quede cerca, se traen al menos esas (las últimas de siempre).
  */
-export async function listMedia(token, limite = 60) {
+export async function listMedia(token, limite = 60, { desde = null, minimo = 0, cuota } = {}) {
   const salida = []
+  const corte = desde ? new Date(desde).getTime() : null
+  const anterior = (m) => corte != null && m.timestamp && new Date(m.timestamp).getTime() < corte
   let url = `${API}/${VERSION}/me/media?${q({ fields: CAMPOS_MEDIA, limit: 25, access_token: token })}`
   while (url && salida.length < limite) {
-    const page = await pedir(url)
-    salida.push(...(page.data || []))
+    const page = await pedir(url, { cuota })
+    const piezas = page.data || []
+    for (const m of piezas) if (!anterior(m) || salida.length < minimo) salida.push(m)
+    if (piezas.some(anterior) && salida.length >= minimo) break
     url = page.paging?.next || null
   }
   return salida.slice(0, limite)
@@ -201,10 +287,14 @@ function metricasDe(media) {
  * Nunca lanza: una pieza sin métricas (recién publicada, o de antes de que la
  * cuenta fuera profesional) no puede tumbar la sincronización de las otras
  * cincuenta. Devuelve lo que haya, y {} si no hay nada.
+ *
+ * Una lectura ENTERA trae siempre `views` (va en las dos listas); si falta, lo
+ * que vuelve es la lista mínima o nada, y quien guarda tiene que saberlo para
+ * no pisar con eso una lectura entera de antes (ver `sincronizar`).
  */
-export async function getInsights(token, media) {
+export async function getInsights(token, media, { cuota } = {}) {
   const intentar = async (metricas) => {
-    const data = await pedir(`${API}/${VERSION}/${media.id}/insights?${q({ metric: metricas.join(','), access_token: token })}`)
+    const data = await pedir(`${API}/${VERSION}/${media.id}/insights?${q({ metric: metricas.join(','), access_token: token })}`, { cuota })
     const out = {}
     for (const m of data.data || []) {
       out[m.name] = m.values?.[0]?.value ?? m.total_value?.value ?? 0
@@ -215,6 +305,7 @@ export async function getInsights(token, media) {
     return await intentar(metricasDe(media))
   } catch (err) {
     if (err.statusCode === 401) throw err   // token muerto: eso sí para la sync
+    if (err.cuota) return {}                // sin cuota no se insiste: otra llamada la gasta más
     try { return await intentar(METRICAS_MINIMAS) } catch { return {} }
   }
 }
@@ -317,10 +408,151 @@ export async function getToken(supabase, clientId) {
       // Si la renovación falla pero el token aún vale, se sigue con el viejo:
       // ya avisará el propio Meta cuando de verdad haya caducado.
       if (caduca > Date.now()) return { token: cfg.token, config: cfg, row }
-      throw new IgError('El permiso de Instagram ha caducado. Vuelve a conectar la cuenta.', 401)
+      throw new IgError(IG_CADUCADO, 401)
     }
   }
   return { token: cfg.token, config: cfg, row }
+}
+
+// ── Publicación de reels ────────────────────────────────────────────────────
+// Instagram API with Instagram Login. Requiere el scope
+// instagram_business_content_publish (IG_SCOPES_PUBLICAR). Meta DESCARGA el
+// vídeo de una URL PÚBLICA (no vale un enlace con sesión). Flujo en tres pasos:
+// crear contenedor → esperar a que Meta procese el vídeo (FINISHED) → publicar.
+// Tope de Meta: 25 publicaciones por API cada 24 h y por cuenta.
+
+/** Crea el contenedor de un reel. Devuelve el creation_id. */
+export async function crearContenedorReel(token, igUserId, { videoUrl, caption = '', coverUrl, shareToFeed = true, trial = false, graduationStrategy = 'MANUAL' } = {}) {
+  if (!videoUrl) throw new IgError('Falta la URL pública del vídeo', 400)
+  const params = { media_type: 'REELS', video_url: videoUrl, caption, access_token: token }
+  if (trial) {
+    // Reel de prueba: Instagram lo enseña solo a quien NO te sigue y no va al
+    // feed. graduation_strategy: MANUAL (lo gradúas tú en la app) o SS_PERFORMANCE
+    // (se gradúa solo si rinde). trial_params va como objeto JSON.
+    params.trial_params = JSON.stringify({ graduation_strategy: graduationStrategy })
+  } else {
+    params.share_to_feed = shareToFeed ? 'true' : 'false'
+  }
+  if (coverUrl) params.cover_url = coverUrl
+  const d = await pedir(`${API}/${VERSION}/${igUserId}/media?${q(params)}`, { method: 'POST' })
+  if (!d?.id) throw new IgError('Instagram no devolvió el contenedor del reel', 502)
+  return d.id
+}
+
+/** Estado del contenedor: IN_PROGRESS | FINISHED | ERROR | EXPIRED | PUBLISHED. */
+export async function estadoContenedor(token, creationId) {
+  const d = await pedir(`${API}/${VERSION}/${creationId}?${q({ fields: 'status_code,status', access_token: token })}`)
+  return { code: d?.status_code || null, detalle: d?.status || null }
+}
+
+/** Publica un contenedor ya FINISHED. Devuelve el id del media publicado. */
+export async function publicarContenedor(token, igUserId, creationId) {
+  // Publicar es la llamada lenta de Meta: con los 20 s generales se agotaba el
+  // tiempo de espera con el reel ya publicado.
+  const d = await pedir(`${API}/${VERSION}/${igUserId}/media_publish?${q({ creation_id: creationId, access_token: token })}`, { method: 'POST', timeoutMs: TIMEOUT_PUBLICAR_MS })
+  if (!d?.id) {
+    const e = new IgError('Instagram no confirmó la publicación', 502)
+    e.sinRespuesta = true
+    throw e
+  }
+  return d.id
+}
+
+const TIMEOUT_PUBLICAR_MS = 60_000
+const sinEspacios = (s) => String(s || '').replace(/\s+/g, ' ').trim()
+// Meta da la fecha como 2026-11-16T13:28:00+0000 (sin los dos puntos del huso).
+const fechaMs = (s) => Date.parse(String(s || '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2'))
+
+/**
+ * ¿Se publicó de verdad? Para cuando la llamada de publicar se queda sin
+ * respuesta (tiempo de espera agotado, corte de red, 5xx): eso no dice si Meta
+ * publicó o no, y dar el reel por fallido hace que se reintente y salga DOS veces.
+ *
+ * Dos pruebas, por orden de fiabilidad:
+ *   · el propio contenedor pasa a PUBLISHED (es de ESTE intento, no hay confusión), y
+ *   · entre las últimas publicaciones de la cuenta hay una creada después de
+ *     `desde` con el mismo texto (da además el id y el enlace).
+ *
+ * Devuelve { publicado: true, mediaId, permalink } (mediaId y permalink pueden
+ * ser null si el contenedor dice PUBLISHED pero la pieza no sale en la lista),
+ * { publicado: false, seguro: true } si el contenedor acabó en ERROR/EXPIRED, o
+ * { publicado: false, seguro: false } si tras esperar sigue sin saberse.
+ */
+export async function confirmaPublicacion(token, creationId, { caption = '', desde = Date.now(), intentos = 8, intervaloMs = 8000 } = {}) {
+  const quiero = sinEspacios(caption)
+  const margen = desde - 120_000 // por si el reloj de Meta y el nuestro no coinciden
+  for (let i = 0; i < intentos; i++) {
+    if (i) await new Promise(r => setTimeout(r, intervaloMs))
+    const code = (await estadoContenedor(token, creationId).catch(() => null))?.code || null
+    if (code === 'ERROR' || code === 'EXPIRED') return { publicado: false, seguro: true }
+    const nuevas = (await listMedia(token, 10).catch(() => [])).filter(m => fechaMs(m.timestamp) >= margen)
+    const igual = quiero ? nuevas.find(m => sinEspacios(m.caption) === quiero) : null
+    if (code === 'PUBLISHED') {
+      const m = igual || (nuevas.length === 1 ? nuevas[0] : null)
+      return { publicado: true, mediaId: m?.id || null, permalink: m?.permalink || null }
+    }
+    if (igual) return { publicado: true, mediaId: igual.id, permalink: igual.permalink || null }
+  }
+  return { publicado: false, seguro: false }
+}
+
+/** El permalink de un media ya publicado (para enseñar el enlace). */
+export async function permalinkDe(token, mediaId) {
+  const d = await pedir(`${API}/${VERSION}/${mediaId}?${q({ fields: 'permalink', access_token: token })}`).catch(() => ({}))
+  return d?.permalink || null
+}
+
+/**
+ * Publica un reel de principio a fin para un perfil: coge su token, crea el
+ * contenedor con la URL pública del vídeo, espera a que Meta lo procese y lo
+ * publica. Devuelve { mediaId, creationId, permalink }.
+ *
+ * Si la llamada de publicar se queda sin respuesta, comprueba en la cuenta si
+ * el reel salió (confirmaPublicacion): si salió, devuelve lo mismo con
+ * `confirmadoDespues: true` (mediaId puede ser null); si no se llega a saber,
+ * lanza un error con `dudoso = true`, que NO se debe reintentar a ciegas.
+ *
+ * @throws 400 si el perfil no tiene Instagram conectado o la cuenta no trae
+ *         userId (reconectar); 401 si el token ya no vale; 502/504 si Meta falla
+ *         o tarda demasiado en procesar el vídeo.
+ */
+export async function publicaReel(supabase, clientId, { videoUrl, caption = '', coverUrl, shareToFeed = true, trial = false, graduationStrategy = 'MANUAL', maxIntentos = 45, intervaloMs = 4000, onEstado, onDuda } = {}) {
+  if (!videoUrl) throw new IgError('Falta la URL pública del vídeo', 400)
+  const { token, config } = await getToken(supabase, clientId)
+  const igUserId = config?.userId
+  if (!igUserId) throw new IgError('La cuenta de Instagram no trae userId: vuelve a conectarla', 400)
+  const creationId = await crearContenedorReel(token, igUserId, { videoUrl, caption, coverUrl, shareToFeed, trial, graduationStrategy })
+  let listo = false
+  for (let i = 0; i < maxIntentos; i++) {
+    const { code } = await estadoContenedor(token, creationId)
+    if (onEstado) { try { onEstado(code, i) } catch { /* el informador no debe tumbar la publicación */ } }
+    if (code === 'FINISHED') { listo = true; break }
+    if (code === 'ERROR' || code === 'EXPIRED') throw new IgError(`Instagram no pudo procesar el vídeo (${code})`, 502)
+    await new Promise(r => setTimeout(r, intervaloMs))
+  }
+  if (!listo) throw new IgError('El vídeo tardó demasiado en procesarse en Instagram', 504)
+  const desde = Date.now()
+  let mediaId
+  try {
+    mediaId = await publicarContenedor(token, igUserId, creationId)
+  } catch (e) {
+    // Un rechazo de Meta (4xx) es un «no» claro. Lo demás —tiempo de espera
+    // agotado, corte de red, 5xx, respuesta sin id— no dice si publicó: antes
+    // de darlo por fallido se mira la cuenta.
+    if (e?.statusCode >= 400 && e?.statusCode < 500) throw e
+    if (onDuda) { try { onDuda(e) } catch { /* el informador no debe tumbar la publicación */ } }
+    const c = await confirmaPublicacion(token, creationId, { caption, desde })
+    if (c.publicado) {
+      const permalink = c.permalink || (c.mediaId ? await permalinkDe(token, c.mediaId) : null)
+      return { mediaId: c.mediaId, creationId, permalink, confirmadoDespues: true }
+    }
+    if (c.seguro) throw e
+    const duda = new IgError(`no se sabe si el reel se publicó (${e.message} al publicar, y no aparece todavía entre las últimas publicaciones). Míralo en Instagram antes de reintentar.`, 504)
+    duda.dudoso = true
+    throw duda
+  }
+  const permalink = await permalinkDe(token, mediaId)
+  return { mediaId, creationId, permalink }
 }
 
 // ── Mensajes directos (setter) ─────────────────────────────────────────────
@@ -456,28 +688,44 @@ function estudioDe(lista, medianaVisitas) {
 /**
  * El informe de un perfil con lo último sincronizado. No llama a Meta.
  *
+ * El resumen y el estudio cuentan TODAS las piezas del periodo (en «Todo»,
+ * todas las guardadas), sean las que sean: hasta el 3-dic-2026 se cortaba en
+ * las 200 más recientes, y una cuenta con 364 enseñaba 526.673 visitas de
+ * 1.642.680. `limite` solo recorta la lista que se devuelve, nunca las cifras.
+ *
  * @param {object} o
- * @param {number} [o.limite] cuántas piezas como mucho, de la más reciente atrás
- * @param {number} [o.dias]   solo las publicadas en los últimos N días
+ * @param {number} [o.dias]    solo las publicadas en los últimos N días
+ * @param {number} [o.limite]  cuántas piezas se devuelven en `publicaciones`, de
+ *                             la más reciente atrás. Sin él, todas las del periodo
+ * @param {boolean} [o.textos] false: sin el texto entero de cada pieza (el panel
+ *                             no lo pinta y son varios KB por publicación)
  * @returns {Promise<{conectado:boolean, cuenta?:object, resumen?:object, estudio?:object, publicaciones:object[]}>}
  */
-export async function informeIg(supabase, clientId, { limite = 60, dias } = {}) {
+export async function informeIg(supabase, clientId, { limite, dias, textos = true } = {}) {
   const cfg = (await getIgConfig(supabase, clientId))?.config || {}
   if (!cfg.token) return { conectado: false, publicaciones: [] }
-  const cuenta = { usuario: cfg.username || null, seguidores: cfg.followers ?? null, sincronizado: cfg.lastSyncAt || null }
+  // `sincronizado`: la última vez que se trajeron las últimas piezas. `repasado`:
+  // la última vez que se repasaron TODAS las guardadas (la completa de cada día).
+  const cuenta = { usuario: cfg.username || null, seguidores: cfg.followers ?? null, sincronizado: cfg.lastSyncAt || null, repasado: cfg.lastFullSyncAt || null }
 
-  let q = supabase.from('helm_ig_media')
-    .select('permalink, caption, producto, tipo, thumb_url, publicado_en, visitas, alcance, likes, comentarios, guardados, compartidos, interacciones, retencion_media, visitas_perfil, seguidores_ganados')
-    .eq('client_id', clientId).order('publicado_en', { ascending: false })
-    .limit(Math.min(Math.max(Number(limite) || 60, 1), 200))
   const d = Number(dias)
-  if (d > 0) q = q.gte('publicado_en', new Date(Date.now() - d * 86_400_000).toISOString())
-  const { data, error } = await q
-  if (error) throw error
+  const desde = d > 0 ? new Date(Date.now() - d * 86_400_000).toISOString() : null
+  // Por páginas: PostgREST corta en 1.000 filas sin avisar. El id desempata
+  // las que tengan la misma fecha, para que entre páginas no se repita ni se
+  // salte ninguna; las que no tengan fecha van al final.
+  const data = await todasLasFilas(() => {
+    let q = supabase.from('helm_ig_media')
+      .select('permalink, caption, producto, tipo, thumb_url, publicado_en, visitas, alcance, likes, comentarios, guardados, compartidos, interacciones, retencion_media, visitas_perfil, seguidores_ganados')
+      .eq('client_id', clientId)
+    if (desde) q = q.gte('publicado_en', desde)
+    return q.order('publicado_en', { ascending: false, nullsFirst: false }).order('id', { ascending: false })
+  })
 
-  const lista = (data || []).map(p => ({
+  const lista = data.map(p => ({
     url: p.permalink,
-    fecha: p.publicado_en ? p.publicado_en.slice(0, 10) : null,
+    // El día de Madrid, como el día de la semana de abajo: un reel de las 00:30
+    // del martes no puede salir con fecha de lunes.
+    fecha: p.publicado_en ? fmtDiaMadrid.format(new Date(p.publicado_en)) : null,
     dia_semana: p.publicado_en ? diaMadridDe(p.publicado_en) : null,
     formato: p.producto === 'REELS' ? 'reel' : p.tipo === 'CAROUSEL_ALBUM' ? 'carrusel' : p.tipo === 'VIDEO' ? 'vídeo' : 'foto',
     titulo: tituloDe(p.caption),
@@ -498,18 +746,23 @@ export async function informeIg(supabase, clientId, { limite = 60, dias } = {}) 
   }))
   if (!lista.length) return { conectado: true, cuenta, publicaciones: [] }
 
+  const conFecha = lista.filter(p => p.fecha)
   const resumen = {
     publicaciones: lista.length,
-    desde: lista.at(-1).fecha,
-    hasta: lista[0].fecha,
-    visitas_totales: lista.reduce((t, p) => t + p.visitas, 0),
+    desde: conFecha.at(-1)?.fecha ?? null,
+    hasta: conFecha[0]?.fecha ?? null,
+    visitas_totales: lista.reduce((t, p) => t + (Number(p.visitas) || 0), 0),
     mediana_visitas: mediana(lista.map(p => p.visitas)),
     mediana_retencion_s: mediana(lista.map(p => p.retencion_media_s)),
     mediana_guardados_por_mil: mediana(lista.map(p => p.guardados_por_mil)),
     mediana_compartidos_por_mil: mediana(lista.map(p => p.compartidos_por_mil)),
     mediana_interacciones_por_mil: mediana(lista.map(p => p.interacciones_por_mil)),
   }
-  return { conectado: true, cuenta, resumen, estudio: estudioDe(lista, resumen.mediana_visitas), publicaciones: lista }
+  const estudio = estudioDe(lista, resumen.mediana_visitas)
+  const tope = Math.floor(Number(limite))
+  let publicaciones = tope > 0 ? lista.slice(0, tope) : lista
+  if (textos === false) publicaciones = publicaciones.map(({ texto: _t, ...p }) => p)
+  return { conectado: true, cuenta, resumen, estudio, publicaciones }
 }
 
 // Un token no se enseña entero jamás, ni al dueño de la cuenta: los pega en

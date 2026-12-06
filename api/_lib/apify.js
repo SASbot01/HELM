@@ -73,3 +73,17 @@ export async function rastreaCuentas(cuentas, { dias = 7, porCuenta = 12 } = {})
     .map(r => ({ ...r, mediana_cuenta: medianas[r.cuenta] || 0, viralidad: medianas[r.cuenta] ? Math.round((r.vistas / medianas[r.cuenta]) * 10) / 10 : null }))
     .sort((a, b) => b.vistas - a.vistas)
 }
+
+/**
+ * Un reel suelto, por su enlace: sus cifras y la dirección de su vídeo en el
+ * CDN de Instagram. Es el plan B del corpus cuando Instagram pide sesión para
+ * verlo y yt-dlp no puede (scripts/agents-worker.mjs → agentes/corpus.js).
+ * → null si Apify no lo encuentra o no es un vídeo.
+ */
+export async function reelPorUrl(url) {
+  const items = await correActor({ directUrls: [url], resultsType: 'posts', resultsLimit: 1, addParentData: false }, { timeoutMs: 180_000 })
+  const it = items.find(i => i && !i.error && i.videoUrl)
+  if (!it) return null
+  // El caption entero: `normaliza` lo recorta para las listas de virales.
+  return { ...normaliza(it), caption: String(it.caption || '').trim(), videoUrl: String(it.videoUrl) }
+}

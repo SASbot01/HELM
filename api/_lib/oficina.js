@@ -14,12 +14,13 @@
 import { supabase } from '../lib/supabase.js'
 import { llmChat } from './llm.js'
 import { ESTILOS_REFERENCIA } from '../../src/agents/editor/estilos-referencia.js'
+import { referenciasDelPerfil } from './editor/referencias.js'
 
 // Qué es cada agente, del lado del servidor (no se fía del navegador para el
 // prompt). El texto de pantalla, más largo, vive en src/agents/agentes.js.
 const QUE_HACE = {
   contenido: 'Guardas los creadores de referencia del perfil, sus reels transcritos y lo aprendido de ellos. Es de donde sale la estrategia y los guiones.',
-  editor: 'Editas los reels en bruto que te suben en tu panel: eligen uno de tus más de 30 estilos, suben el vídeo (y, si quieren, imágenes, clips, logo y música) y ven el precio antes de empezar. Quitas las tomas repetidas, las muletillas y los silencios y devuelves el MP4 a 1080×1920 con subtítulos palabra a palabra. Se cobra un precio fijo por vídeo y solo si sale bien. No publicas nada.',
+  editor: 'Editas los reels en bruto que te suben en tu panel: eligen uno de los estilos de edición de su galería, suben el vídeo (y, si quieren, imágenes, clips, logo y música) y ven el precio antes de empezar. Quitas las tomas repetidas, las muletillas y los silencios y devuelves el MP4 a 1080×1920 con subtítulos palabra a palabra. Se cobra un precio fijo por vídeo y solo si sale bien. No publicas nada.',
   estudio: 'Puntúas el gancho, revisas la caption, auditas el perfil y quitas el olor a IA. No publicas nada.',
   portadas: 'Compones la portada de cada reel en 1080×1920 con el fotograma real y el kit de la serie. La IA solo escribe los textos.',
   'setter-ig': 'Contestas los DM de Instagram, cualificas a cada lead y lo llevas a la llamada. Cada uno entra en el CRM.',
@@ -110,6 +111,8 @@ async function estadoSetter(clientId) {
 const SUBIDA_PARADA_MS = 15 * 60_000
 
 async function estadoEditor(clientId) {
+  // Los estilos que ve ESTE perfil (su lista, si la tiene; si no, todos).
+  const nEstilos = await referenciasDelPerfil(clientId).then(r => r.estilos.length, () => ESTILOS_REFERENCIA.length)
   try {
     const { data, error } = await supabase
       .from('helm_ediciones').select('estado, updated_at').eq('client_id', clientId)
@@ -130,7 +133,7 @@ async function estadoEditor(clientId) {
     const falta = []
     if (aMedias) falta.push({ texto: `${plural(aMedias, 'vídeo se quedó', 'vídeos se quedaron')} a medias de subir: entra y sigue desde donde iba.`, cta: 'abrir' })
     if (errores) falta.push({ texto: `${plural(errores, 'vídeo', 'vídeos')} con error (no se ha cobrado)`, cta: 'abrir' })
-    if (!filas.length) falta.push({ texto: `Elige uno de los ${ESTILOS_REFERENCIA.length} estilos de edición, sube tu vídeo en bruto y ves el precio antes de empezar.`, cta: 'abrir' })
+    if (!filas.length) falta.push({ texto: `Elige uno de los ${nEstilos} estilos de edición, sube tu vídeo en bruto y ves el precio antes de empezar.`, cta: 'abrir' })
     return {
       haciendo,
       ultimos: listas ? [`${plural(listas, 'reel montado', 'reels montados')}`] : [],
@@ -143,7 +146,7 @@ async function estadoEditor(clientId) {
       haciendo: [],
       ultimos: [],
       falta: [
-        { texto: `${ESTILOS_REFERENCIA.length} estilos de edición listos: elige uno y sube tu vídeo, o copia su prompt para que Claude lo monte por el conector.`, cta: 'abrir' },
+        { texto: `${nEstilos} estilos de edición listos: elige uno y sube tu vídeo, o copia su prompt para que Claude lo monte por el conector.`, cta: 'abrir' },
         { texto: 'No he podido leer tus vídeos ahora mismo. Vuelve a mirar en un momento.' },
       ],
     }

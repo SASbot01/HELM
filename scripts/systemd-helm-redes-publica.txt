@@ -1,0 +1,20 @@
+# ~/.config/systemd/user/helm-redes-publica.service
+[Unit]
+Description=HELM: publica en X, YouTube, TikTok y LinkedIn lo aprobado en Redes
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/helm
+ExecStart=/bin/bash -lc 'set -a && . ./.env.server && set +a && exec node scripts/redes-publica.mjs --limite 5'
+TimeoutStartSec=1800
+
+# ~/.config/systemd/user/helm-redes-publica.timer
+[Unit]
+Description=HELM: publicador de redes cada 10 min
+
+[Timer]
+OnCalendar=*:0/10
+Persistent=false
+
+[Install]
+WantedBy=timers.target

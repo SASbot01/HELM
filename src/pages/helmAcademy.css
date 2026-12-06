@@ -1,62 +1,114 @@
-/* HELM Academy — el formulario de entrada al Skool (/helm-academy). Estilo de
-   Skool: violeta y botón amarillo, sobre fondo oscuro. */
+/* HELM Academy — la landing (/helm-academy) que lleva al quiz de la academia.
+   Nuestros colores: granate y rojo sobre fondo oscuro (los de la landing,
+   src/pages/inicio/inicio.css: --marca #7E1F35, --marca-claro #FF8FA3, papel
+   cálido). */
 .ha {
+  --granate:       #7E1F35;
+  --granate-alto:  #A62B46;
+  --granate-cima:  #BE3252;
+  --granate-claro: #FF8FA3;
+  --rojo:          #ff4d2e;
+  --rojo-hondo:    #c21f17;
+  --papel:         #F6EAEC;
+  --papel-dim:     #D3AFB7;
+  --papel-mut:     #a9808b;
+
   min-height: 100dvh;
   display: flex; align-items: center; justify-content: center;
   padding: 32px 16px;
-  background: radial-gradient(120% 90% at 50% 0%, #1a1026 0%, #0b0810 60%, #070509 100%);
-  color: #f3f1f8;
+  background: radial-gradient(120% 90% at 50% 0%, #3a0e1a 0%, #1b060d 58%, #120408 100%);
+  color: var(--papel);
   font-family: 'Inter Tight', system-ui, sans-serif;
 }
 .ha-card {
   width: 100%; max-width: 440px;
-  background: rgba(22, 17, 32, 0.72);
-  border: 1px solid rgba(124, 58, 237, 0.3);
+  background: linear-gradient(180deg, rgba(56, 13, 24, 0.86) 0%, rgba(26, 6, 12, 0.92) 100%);
+  border: 1px solid rgba(166, 43, 70, 0.34);
   border-radius: 20px;
   padding: 26px 24px 22px;
-  box-shadow: 0 30px 70px -30px rgba(124, 58, 237, 0.6);
+  box-shadow: 0 30px 70px -30px rgba(166, 43, 70, 0.6);
 }
 .ha-cab { display: flex; align-items: center; gap: 11px; margin-bottom: 20px; }
 .ha-logo {
   display: inline-grid; place-items: center; flex-shrink: 0;
   width: 42px; height: 42px; border-radius: 11px;
-  background: #7c3aed; color: #fff; font-weight: 800; font-size: 15px;
-  box-shadow: 0 6px 16px -4px rgba(124, 58, 237, 0.8);
+  background: linear-gradient(135deg, var(--rojo) 0%, var(--granate) 100%);
+  color: #fff; font-weight: 800; font-size: 15px;
+  box-shadow: 0 6px 16px -4px rgba(166, 43, 70, 0.85);
 }
 .ha-cab b { display: block; font-size: 16px; font-weight: 800; }
-.ha-cab small { display: block; font-size: 12px; color: #a99fc0; margin-top: 1px; }
+.ha-cab small { display: block; font-size: 12px; color: var(--papel-mut); margin-top: 1px; }
 
-.ha-card h1 { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; margin: 0; }
-.ha-lead { margin: 6px 0 20px; color: #b7aecb; font-size: 14px; }
-
-.ha-form { display: flex; flex-direction: column; gap: 11px; }
-.ha-fila { display: grid; grid-template-columns: 90px 1fr; gap: 11px; }
-.ha-form input {
-  width: 100%; padding: 13px 14px;
-  background: rgba(10, 7, 16, 0.7);
-  border: 1px solid rgba(124, 58, 237, 0.28);
-  border-radius: 12px;
-  color: #f3f1f8; font: inherit; font-size: 15px;
-  transition: border-color .15s, box-shadow .15s;
+/* ── El funnel: foto, titular, qué aprendes y cómo vivir de ello ──────────── */
+.ha-funnel { text-align: center; }
+.ha-foto {
+  width: 128px; height: 128px; object-fit: contain;
+  margin: 0 auto 4px; display: block;
+  filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.55));
 }
-.ha-form input::placeholder { color: #776c90; }
-.ha-form input:focus { outline: none; border-color: #9b6dff; box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.22); }
-.ha-trampa { position: absolute !important; left: -10000px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ha-funnel h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.12; margin: 0; }
+.ha-funnel h1 em { font-style: normal; color: var(--granate-claro); }
+.ha-lead { margin: 10px 0 0; color: var(--papel-dim); font-size: 14px; }
+.ha-aprendes { list-style: none; margin: 16px 0 0; padding: 0; text-align: left; display: grid; gap: 9px; }
+.ha-aprendes li { display: grid; grid-template-columns: 20px 1fr; gap: 9px; align-items: start; font-size: 13.5px; line-height: 1.45; color: #e2c3ca; }
+.ha-aprendes li svg { color: var(--rojo); margin-top: 2px; }
 
+/* ── El vídeo (opcional), encima del botón ────────────────────────────────── */
+.ha-video {
+  position: relative; display: block; width: 100%; aspect-ratio: 16 / 9;
+  margin-top: 18px; padding: 0; overflow: hidden;
+  border: 1px solid rgba(166, 43, 70, 0.4); border-radius: 12px; background: #0b0306;
+}
+.ha-video iframe, .ha-video video, .ha-video img {
+  position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; object-fit: cover;
+}
+.ha-video--portada { cursor: pointer; font: inherit; color: #fff; }
+.ha-video--portada img { filter: brightness(0.7); transition: filter .15s; }
+.ha-video--portada:hover img { filter: brightness(0.85); }
+.ha-play {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: grid; place-items: center; width: 66px; height: 66px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--rojo) 0%, var(--rojo-hondo) 100%);
+  box-shadow: 0 12px 30px -8px rgba(255, 77, 46, 0.75);
+}
+.ha-play svg { margin-left: 3px; }
+.ha-video-pie {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 24px 12px 10px;
+  background: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.82) 100%);
+  font-size: 13px; font-weight: 700; text-align: left;
+}
+
+/* ── La llamada a la acción: lleva al quiz de la academia ─────────────────── */
+.ha-gratis { margin: 18px 0 0; font-size: 14px; line-height: 1.5; color: var(--papel-dim); text-align: center; }
+.ha-gratis b { color: var(--rojo); }
 .ha-btn {
-  margin-top: 5px;
+  margin-top: 12px; width: 100%; box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   padding: 14px 18px; border: none; border-radius: 12px;
-  background: #fbcf4b; color: #1a1205;
+  background: linear-gradient(135deg, var(--rojo) 0%, var(--rojo-hondo) 52%, var(--granate) 100%);
+  color: #fff; text-decoration: none;
   font: inherit; font-weight: 800; font-size: 15px; cursor: pointer;
-  box-shadow: 0 10px 24px -10px rgba(251, 207, 75, 0.9);
-  transition: background .15s, transform .12s;
+  box-shadow: 0 12px 26px -10px rgba(255, 77, 46, 0.6);
+  transition: filter .15s, transform .12s;
 }
-.ha-btn:hover:not(:disabled) { background: #ffd95e; transform: translateY(-1px); }
-.ha-btn:disabled { opacity: 0.55; cursor: default; }
+.ha-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.ha-video--portada:focus-visible, .ha-btn:focus-visible { outline: 2px solid var(--granate-claro); outline-offset: 2px; }
 
-.ha-error { margin: 2px 0 0; color: #ff8d8d; font-size: 13px; }
-.ha-legal { margin: 16px 0 0; font-size: 11.5px; line-height: 1.6; color: #8a7fa3; }
-.ha-legal a { color: #b79bff; }
+/* ── Cómo funciona: el quiz, su plan y el mensaje del equipo ──────────────── */
+.ha-pasos { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 10px; counter-reset: paso; }
+.ha-paso {
+  counter-increment: paso; padding: 13px 14px; border-radius: 14px;
+  border: 1px solid rgba(166, 43, 70, 0.3); background: rgba(14, 5, 9, 0.55);
+}
+.ha-paso h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -0.2px; }
+.ha-paso h2::before {
+  content: counter(paso); flex-shrink: 0;
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--granate); color: #fff; font-size: 12px;
+}
+.ha-paso p { margin: 7px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--papel-dim); }
+.ha-paso p b { color: var(--papel); }
+.ha-paso--espera { border-color: rgba(255, 77, 46, 0.45); background: linear-gradient(180deg, rgba(255, 77, 46, 0.1) 0%, rgba(14, 5, 9, 0.55) 100%); }
+.ha-paso--espera h2::before { background: var(--rojo); }
 
-@media (prefers-reduced-motion: reduce) { .ha-btn { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ha-btn, .ha-video--portada img { transition: none; } }

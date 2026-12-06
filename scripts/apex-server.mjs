@@ -6,7 +6,8 @@
 //
 //   s4sf.net             -> http://127.0.0.1:4317   <- esto
 //   www.s4sf.net         -> http://127.0.0.1:4317   <- esto
-//   helm.s4sf.net        -> http://localhost:5173   (vite preview)
+//   helmm.app            -> http://localhost:5173   (vite preview; helm.s4sf.net, el
+//                           dominio viejo, apunta ahí mientras dure la mudanza)
 //   consultoria.s4sf.net -> http://localhost:5173   (vite preview)
 //
 // Esa configuración vive en el panel de Cloudflare Zero Trust (el túnel es de
@@ -58,7 +59,7 @@ const server = http.createServer((req, res) => {
 // no deja pasar Realtime (solo GET/HEAD de /storage/v1/object/public/…, con
 // `ws: false`, ver scripts/sb-proxy.mjs) y la web no tiene otros. Se queda
 // por si algún día los hay, para que el apex no se comporte distinto que
-// helm.s4sf.net.
+// helmm.app.
 server.on('upgrade', (req, socket, head) => {
   const arriba = http.request({
     host: UPSTREAM_HOST,

@@ -64,6 +64,9 @@ const PRECIOS_USD = {
   'claude-opus-5': { in: 5, out: 25 },
   'claude-sonnet-5': { in: 2, out: 10 },
   'claude-haiku-4-5': { in: 1, out: 5 },
+  'claude-opus-5-5': { in: 4, out: 20 },
+  'claude-sonnet-5-5': { in: 2, out: 10 },
+  'claude-haiku-5-5': { in: 0.1, out: 0.5 },
 }
 
 /**
@@ -112,6 +115,20 @@ export async function pagaConCreditos(clientId) {
   if (!id) return false
   const a = await agencia(id)
   return Boolean(a && !a.sin_cobro)
+}
+
+/**
+ * ¿Este perfil es de la agencia de la casa (sin_cobro, Silvestre AI)? Esa usa
+ * la clave genérica de HELM, que paga la plataforma, sin cobrar créditos y sin
+ * pedir clave en Ajustes (Alex, 21-nov-2026). Las demás agencias ponen la suya
+ * o pagan con créditos (pagaConCreditos).
+ */
+export async function iaDeLaCasa(clientId) {
+  if (!clientId || !claveHelm()) return false
+  const id = await agenciaDe(clientId)
+  if (!id) return false
+  const a = await agencia(id)
+  return Boolean(a?.sin_cobro)
 }
 
 /** La agencia que paga lo que gaste la petición en curso, o null. */

@@ -8,7 +8,7 @@
 //
 // La sección sale en todos los perfiles, tengan Instagram o no. Sin él no hay
 // cifras, pero sí se enseña lo que trae y cómo pedir que se conecte.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, RefreshCw, Hourglass, MessageCircle, BarChart3, Sparkles, Clapperboard } from 'lucide-react'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Cell,
@@ -18,6 +18,7 @@ import { Kpi, Tabs, Empty, FormNote } from '../ui'
 import { sesionHelm } from '../permisos'
 import { INSTAGRAM_CONTACTO, enlaceInstagram } from '../contacto'
 import EstudioContenido from './EstudioContenido.jsx'
+import { barrasDe } from './metricas-barras.js'
 import './metricas.css'
 
 // Una sola serie por gráfica: el oro del acento, el mismo de las del Informe.
@@ -51,18 +52,35 @@ function Caja({ titulo, sub, children }) {
   )
 }
 
+// Lo que cambia en la gráfica según cómo se junten las piezas (barrasDe, en
+// metricas-barras.js): el título, a qué se refiere la línea y cómo se nombra
+// cada barra.
+const mesCorto = (f) => new Date(`${f}T12:00:00`).toLocaleDateString('es-ES', { month: 'short', year: '2-digit' })
+const TRAMOS = {
+  dia: { titulo: 'Visitas por día de publicación', un: 'un día', cada: 'ese día', nombre: (b) => dia(b.desde), eje: (b) => dia(b.desde) },
+  semana: { titulo: 'Visitas por semana de publicación', un: 'una semana', cada: 'esa semana', nombre: (b) => `Semana del ${dia(b.desde)} al ${dia(b.hasta)}`, eje: (b) => dia(b.desde) },
+  mes: { titulo: 'Visitas por mes de publicación', un: 'un mes', cada: 'ese mes', nombre: (b) => mayus(new Date(`${b.desde}T12:00:00`).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })), eje: (b) => mesCorto(b.desde) },
+}
+
 // Cada barra es una pieza, en el orden en que se publicó. La línea de la
 // mediana es la referencia: lo que queda por encima es lo que hay que mirar.
+// Con más de 120 piezas, una barra por pieza no se lee: se juntan por día, por
+// semana o por mes de publicación, y cada barra suma las visitas de las suyas.
 function VisitasPorPieza({ piezas, mediana }) {
-  const datos = [...piezas].reverse().map((p, i) => ({ ...p, i }))
+  const { por, barras: datos, referencia } = barrasDe(piezas, mediana)
+  const tramo = TRAMOS[por]
+  const titulo = tramo ? tramo.titulo : 'Visitas por publicación'
+  const sub = tramo
+    ? `Son ${num(piezas.length)} publicaciones: cada barra suma las visitas que llevan las de ${tramo.cada}. La línea es la mediana de ${tramo.un}: ${num(referencia)} visitas.`
+    : `De la más antigua a la más reciente. La línea es la mediana: ${num(referencia)} visitas.`
   return (
-    <Caja titulo="Visitas por publicación" sub={`De la más antigua a la más reciente. La línea es la mediana: ${num(mediana)} visitas.`}>
+    <Caja titulo={titulo} sub={sub}>
       <ResponsiveContainer width="100%" height={250}>
         <BarChart data={datos} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap={2}>
           <CartesianGrid stroke={REJILLA} vertical={false} />
           <XAxis
             dataKey="i" tick={EJE} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.12)' }}
-            tickFormatter={(i) => dia(datos[i]?.fecha)} interval="preserveStartEnd" minTickGap={48}
+            tickFormatter={(i) => (tramo ? (datos[i] ? tramo.eje(datos[i]) : '') : dia(datos[i]?.fecha))} interval="preserveStartEnd" minTickGap={48}
           />
           <YAxis tickFormatter={corto} tick={EJE} axisLine={false} tickLine={false} width={40} />
           <Tooltip
@@ -70,6 +88,17 @@ function VisitasPorPieza({ piezas, mediana }) {
             content={({ active, payload }) => {
               if (!active || !payload?.length) return null
               const p = payload[0].payload
+              if (tramo) {
+                return (
+                  <div className="helm-graf-globo met-globo">
+                    <b>{tramo.nombre(p)}</b>
+                    <span><i style={{ background: COLOR }} />Visitas: <em>{num(p.visitas)}</em></span>
+                    <span className="sec">
+                      {p.piezas === 0 ? 'Sin publicaciones.' : `${num(p.piezas)} ${p.piezas === 1 ? 'publicación' : 'publicaciones'}. La más vista: «${p.mejor.titulo.slice(0, 70)}» (${num(p.mejor.visitas)}).`}
+                    </span>
+                  </div>
+                )
+              }
               return (
                 <div className="helm-graf-globo met-globo">
                   <b>{p.titulo}</b>
@@ -79,9 +108,9 @@ function VisitasPorPieza({ piezas, mediana }) {
               )
             }}
           />
-          <ReferenceLine y={mediana} stroke="#a3a3ad" strokeDasharray="5 4" />
+          {referencia != null && <ReferenceLine y={referencia} stroke="#a3a3ad" strokeDasharray="5 4" />}
           <Bar dataKey="visitas" radius={[3, 3, 0, 0]} maxBarSize={22}>
-            {datos.map(p => <Cell key={p.url} fill={COLOR} fillOpacity={p.visitas >= mediana ? 1 : 0.5} />)}
+            {datos.map(p => <Cell key={tramo ? p.desde : p.url} fill={COLOR} fillOpacity={p.visitas >= referencia ? 1 : 0.5} />)}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
@@ -129,19 +158,35 @@ const COLUMNAS = [
   { key: 'interacciones_por_mil', label: 'Interacciones por mil', fmt: dec },
 ]
 
+// Con pocas piezas, «Ver las N» las abre todas. Con cientos se abren de 50 en
+// 50: lo que se busca en la tabla está arriba del orden elegido, y pintar de
+// golpe todas las filas de una cuenta con años de reels no ayuda a nadie.
+const PRIMERAS = 10
+const DE_GOLPE = 60
+const PASO = 50
+
 function Tabla({ piezas }) {
   const [orden, setOrden] = useState('visitas')
-  const [todas, setTodas] = useState(false)
+  const [cuantas, setCuantas] = useState(PRIMERAS)
   const ordenadas = [...piezas].sort((a, b) => (b[orden] ?? -1) - (a[orden] ?? -1))
-  const visibles = todas ? ordenadas : ordenadas.slice(0, 10)
+  const visibles = ordenadas.slice(0, cuantas)
+  const total = piezas.length
   return (
     <div className="helm-panel">
       <div className="helm-panel-head">
         <h2>Las publicaciones</h2>
-        {piezas.length > 10 && (
-          <button type="button" className="helm-linkbtn" onClick={() => setTodas(t => !t)}>
-            {todas ? 'Ver solo las 10 primeras' : `Ver las ${piezas.length}`}
-          </button>
+        {total > PRIMERAS && (
+          <div className="met-tabla-mas">
+            {cuantas > PRIMERAS && total > DE_GOLPE && <small>{num(Math.min(cuantas, total))} de {num(total)}</small>}
+            {cuantas < total && (
+              <button type="button" className="helm-linkbtn" onClick={() => setCuantas(c => (total <= DE_GOLPE ? total : c + PASO))}>
+                {total <= DE_GOLPE ? `Ver las ${total}` : `Ver ${Math.min(PASO, total - cuantas)} más`}
+              </button>
+            )}
+            {cuantas > PRIMERAS && (
+              <button type="button" className="helm-linkbtn" onClick={() => setCuantas(PRIMERAS)}>Ver solo las {PRIMERAS} primeras</button>
+            )}
+          </div>
         )}
       </div>
       <div className="helm-tablewrap">
@@ -262,7 +307,9 @@ export default function Metricas({ clientId, onNavigate }) {
   const [hayEstudio, setHayEstudio] = useState(false)
 
   const cargar = useCallback(
-    () => instagramApi.informe(clientId, periodo).then(d => { setDatos(d); setError(null) }).catch(e => setError(e.message)),
+    () => instagramApi.informe(clientId, periodo)
+      .then(d => { setDatos(d); setError(null); return d })
+      .catch(e => { setError(e.message); return null }),
     [clientId, periodo],
   )
   useEffect(() => { cargar() }, [cargar])
@@ -275,6 +322,43 @@ export default function Metricas({ clientId, onNavigate }) {
       await cargar()
     } catch (e) { setError(e.message) }
     setSincronizando(false)
+  }
+
+  // «Sincronizar» trae las últimas, que es rápido. Repasar TODAS las guardadas
+  // son minutos y lo hace el servidor por detrás (también solo, una vez al
+  // día): aquí se encarga y se va mirando cada medio minuto, hasta un cuarto de
+  // hora, a que el informe diga que ya está (cuenta.repasado cambia). Lo que
+  // se mira es el informe de AHORA: el perfil y el periodo que haya en pantalla.
+  const [repasando, setRepasando] = useState(false)
+  const ahora = useRef({ clientId, cargar, vivo: true })
+  useEffect(() => {
+    ahora.current = { clientId, cargar, vivo: true }
+    return () => { ahora.current.vivo = false }
+  }, [clientId, cargar])
+  async function ponerAlDiaTodas() {
+    setError(null); setAviso(null)
+    const antes = datos?.cuenta?.repasado || ''
+    const sigueAqui = () => ahora.current.vivo && ahora.current.clientId === clientId
+    try {
+      const r = await instagramApi.syncTodo(clientId)
+      if (!r.encolada) {
+        setAviso('Ya se ha pedido hace menos de una hora: las cifras de todas las publicaciones estarán al día en unos minutos.')
+        return
+      }
+      setAviso(`Poniendo al día ${r.piezas ? `las ${num(r.piezas)} publicaciones guardadas` : 'todas las publicaciones'} con Instagram. Tarda unos minutos; puedes seguir aquí o volver luego.`)
+      setRepasando(true)
+      for (let i = 0; i < 30; i++) {
+        await new Promise(ok => setTimeout(ok, 30_000))
+        if (!sigueAqui()) break
+        const d = await ahora.current.cargar()
+        if (!sigueAqui()) break
+        if (d && (d.cuenta?.repasado || '') !== antes) {
+          setAviso('Todas las publicaciones están al día con Instagram.')
+          break
+        }
+      }
+    } catch (e) { setError(e.message) }
+    setRepasando(false)
   }
 
   if (error && !datos) return <FormNote>{error}</FormNote>
@@ -298,6 +382,12 @@ export default function Metricas({ clientId, onNavigate }) {
           <Tabs tabs={PERIODOS} value={periodo} onChange={setPeriodo} />
           <button type="button" className="helm-btn" onClick={sincronizar} disabled={sincronizando}>
             <RefreshCw size={14} /> {sincronizando ? 'Sincronizando…' : 'Sincronizar'}
+          </button>
+          <button
+            type="button" className="helm-linkbtn" onClick={ponerAlDiaTodas} disabled={repasando}
+            title="«Sincronizar» trae las últimas publicaciones. Esto vuelve a pedir a Instagram las cifras de todas las guardadas, también las antiguas. Se hace solo una vez al día."
+          >
+            {repasando ? 'Poniendo al día todas…' : 'Poner al día todas'}
           </button>
         </div>
       </header>

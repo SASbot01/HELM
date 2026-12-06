@@ -69,6 +69,10 @@ const SECRETAS = new Set([
   'helm_ads_cuentas', 'helm_ads_metricas', 'helm_ads_acciones', 'helm_ads_paradas',
   // Editor de reels: los vídeos y los estilos, solo por api/editor.js.
   'helm_ediciones', 'helm_estilos_edicion',
+  // Email marketing: campañas, audiencias, envíos y bajas (correos de terceros),
+  // solo por api/email-marketing.js, la baja pública y el worker.
+  'helm_email_ajustes', 'helm_email_campanas', 'helm_email_mensajes', 'helm_email_destinatarios',
+  'helm_email_envios', 'helm_email_bajas', 'helm_email_resumen', 'helm_email_resumen_destinatarios',
 ])
 
 // LISTA BLANCA: las únicas tablas que el panel toca por aquí (las que usa
@@ -397,7 +401,9 @@ async function reenvia(req, res, { ruta, query, cuerpo, conClave = true, cabecer
   // el bucket no se ejecuta. La misma que pone scripts/cabeceras.mjs delante;
   // esta vale también cuando se llega aquí sin pasar por `vite preview`.
   if (ruta.startsWith('/storage/')) {
-    res.setHeader('Content-Security-Policy', cspArchivo(r.headers.get('content-type')))
+    // null = PDF/vídeo/audio: sin CSP, que el visor del navegador los pinte.
+    const cspArch = cspArchivo(r.headers.get('content-type'))
+    if (cspArch) res.setHeader('Content-Security-Policy', cspArch)
     res.setHeader('X-Content-Type-Options', 'nosniff')
   }
   res.end(Buffer.from(await r.arrayBuffer()))

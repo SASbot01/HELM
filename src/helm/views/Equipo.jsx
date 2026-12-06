@@ -6,7 +6,7 @@
 // el rol, Finanzas filtra las comisiones por persona, Ventas asigna setter,
 // closer y CSM, y Actividad puede escribir "el closer Juan añadió una nota".
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Pencil, Trash2, Mail, Phone, FileText, Wallet, KeyRound, ShieldCheck } from 'lucide-react'
+import { Plus, UserPlus, Pencil, Trash2, Mail, Phone, FileText, Wallet, KeyRound, ShieldCheck } from 'lucide-react'
 import {
   fetchRowsOrError, insertRow, updateRow, deleteRow, money, fmtDate, MISSING_TABLE,
   equipoApi, NIVELES_ACCESO,
@@ -24,7 +24,7 @@ const EMPTY = {
   contract_url: '', contract_note: '', started_on: '', notes: '', active: true,
   // Acceso al panel. No se guarda en helm_team: viaja aparte a /api/equipo,
   // que es quien hashea la contraseña.
-  conAcceso: false, accessEmail: '', accessPassword: '', accessLevel: 'miembro',
+  conAcceso: false, vincular: false, accessEmail: '', accessPassword: '', accessLevel: 'miembro',
 }
 
 const toForm = (r) => ({
@@ -48,6 +48,7 @@ export default function Equipo({ clientId }) {
   const [edit, setEdit] = useState(null)
   const [error, setError] = useState(null)
   const [rolFiltro, setRolFiltro] = useState('__all__')
+  const [addExisting, setAddExisting] = useState(false)
 
   const load = () => fetchRowsOrError('helm_team', clientId, { order: 'created_at', asc: true })
     .then(({ rows: r, error: e }) => { setRows(r); setFatal(e) })
@@ -93,7 +94,11 @@ export default function Equipo({ clientId }) {
     // El acceso se gestiona DESPUÉS y por separado: la persona ya está
     // guardada, así que si crear la credencial falla no se pierde el alta —
     // solo se avisa de que falta el acceso.
-    if (form.conAcceso) {
+    if (form.conAcceso && form.vincular && !inicial.conAcceso) {
+      // Cuenta que ya existe (otro perfil): se enlaza, no se crea credencial.
+      await equipoApi.vincular(clientId, persona.id, form.accessEmail.trim())
+      persona = { ...persona, login_id: 'pendiente' }
+    } else if (form.conAcceso) {
       await equipoApi.grant(clientId, persona.id, {
         email: form.accessEmail.trim(),
         password: form.accessPassword || undefined,
@@ -142,6 +147,7 @@ export default function Equipo({ clientId }) {
               <option value="__all__">Todos los roles</option>
               {rolesDelProducto().map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
             </select>
+            <button className="helm-btn" onClick={() => setAddExisting(true)}><UserPlus size={15} />Añadir persona existente</button>
             <button className="helm-btn primary" onClick={() => setEdit(EMPTY)}><Plus size={15} />Nueva persona</button>
           </div>
         }
@@ -211,7 +217,88 @@ export default function Equipo({ clientId }) {
       <Ranking clientId={clientId} people={rows || []} />
 
       {edit && <PersonaModal inicial={edit} onClose={() => setEdit(null)} onSave={save} />}
+      {addExisting && (
+        <AgregarExistenteModal
+          clientId={clientId}
+          onClose={() => setAddExisting(false)}
+          onAdded={(persona) => { setRows(rs => [...(rs || []), persona]); setAddExisting(false) }}
+        />
+      )}
     </div>
+  )
+}
+
+// «Añadir persona existente»: alguien que ya trabaja en otro perfil de la
+// agencia entra también a este, con una sola cuenta y los permisos del rol que
+// se elija aquí. El servidor (api/equipo.js) lista las cuentas de la agencia
+// que no están ya en este perfil y crea la ficha enganchada a su cuenta.
+function AgregarExistenteModal({ clientId, onClose, onAdded }) {
+  const [disp, setDisp] = useState(null)
+  const [sel, setSel] = useState('')
+  const [rol, setRol] = useState(() => rolesDelProducto()[0]?.key || 'setter')
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    let vivo = true
+    equipoApi.disponibles(clientId)
+      .then(r => { if (vivo) setDisp(r.disponibles || []) })
+      .catch(e => { if (vivo) { setError(e.message); setDisp([]) } })
+    return () => { vivo = false }
+  }, [clientId])
+
+  const elegido = (disp || []).find(d => d.loginId === sel) || null
+
+  async function guardar() {
+    if (!elegido || guardando) return
+    setGuardando(true); setError(null)
+    try {
+      const { persona } = await equipoApi.agregarExistente(clientId, { loginId: elegido.loginId, role: rol, name: elegido.name })
+      onAdded(persona)
+    } catch (e) { setError(e.message); setGuardando(false) }
+  }
+
+  return (
+    <Modal title="Añadir persona existente" onClose={onClose}>
+      <p className="helm-settings-lead">
+        Alguien que ya trabaja en otro perfil de tu agencia. Entrará también a
+        este perfil con su <b>misma cuenta</b> (su contraseña no cambia) y los
+        permisos del rol que elijas aquí.
+      </p>
+
+      {disp == null ? (
+        <Empty>Cargando…</Empty>
+      ) : disp.length === 0 ? (
+        <Empty>No hay cuentas de otros perfiles de tu agencia para añadir. Si es nueva, créala en «Nueva persona».</Empty>
+      ) : (
+        <>
+          <Field label="¿A quién añades?">
+            <Select value={sel} onChange={e => setSel(e.target.value)}>
+              <option value="" disabled>Elige una cuenta…</option>
+              {disp.map(d => (
+                <option key={d.loginId} value={d.loginId}>
+                  {d.name} · {d.email}{d.origen ? ` (de ${d.origen})` : ''}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Rol en este perfil">
+            <Select value={rol} onChange={e => setRol(e.target.value)}>
+              {rolesDelProducto().map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
+            </Select>
+          </Field>
+        </>
+      )}
+
+      {error && <FormNote>{error}</FormNote>}
+
+      <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 16 }}>
+        <button type="button" className="helm-btn" onClick={onClose}>Cancelar</button>
+        <button type="button" className="helm-btn primary" disabled={!sel || guardando} onClick={guardar}>
+          {guardando ? 'Añadiendo…' : 'Añadir al equipo'}
+        </button>
+      </div>
+    </Modal>
   )
 }
 
@@ -231,13 +318,16 @@ function PersonaModal({ inicial, onClose, onSave }) {
   }
   if (form.conAcceso) {
     if (!RE_EMAIL.test(form.accessEmail.trim())) errors.accessEmail = 'Hace falta un email válido para entrar'
-    // Al editar alguien que ya tiene acceso, dejar la contraseña vacía
-    // significa "no la cambies"; al crearlo es obligatoria.
+    // Vincular una cuenta existente no pide contraseña: no se crea, se enlaza.
+    // Al editar alguien que ya tiene acceso, dejar la contraseña vacía significa
+    // "no la cambies"; al crear un acceso nuevo es obligatoria.
     const yaTenia = Boolean(inicial.id) && inicial.conAcceso
-    if (!yaTenia && form.accessPassword.length < 8) {
-      errors.accessPassword = 'Mínimo 8 caracteres'
-    } else if (form.accessPassword && form.accessPassword.length < 8) {
-      errors.accessPassword = 'Mínimo 8 caracteres'
+    if (!form.vincular) {
+      if (!yaTenia && form.accessPassword.length < 8) {
+        errors.accessPassword = 'Mínimo 8 caracteres'
+      } else if (form.accessPassword && form.accessPassword.length < 8) {
+        errors.accessPassword = 'Mínimo 8 caracteres'
+      }
     }
   }
   const ok = Object.keys(errors).length === 0
@@ -335,10 +425,26 @@ function PersonaModal({ inicial, onClose, onSave }) {
 
         <label className="helm-checkline">
           <input type="checkbox" checked={form.conAcceso} onChange={e => set('conAcceso', e.target.checked)} />
-          <KeyRound size={14} /> Crear acceso con email y contraseña
+          <KeyRound size={14} /> Dar acceso al panel
         </label>
 
-        {form.conAcceso && (
+        {/* Una misma persona puede trabajar en varios perfiles con una sola
+            cuenta: en el segundo perfil se vincula la que ya tiene, sin crearle
+            otra contraseña. Solo al crear el acceso (no al editarlo). */}
+        {form.conAcceso && !inicial.conAcceso && (
+          <label className="helm-checkline" style={{ marginLeft: 22 }}>
+            <input type="checkbox" checked={form.vincular} onChange={e => set('vincular', e.target.checked)} />
+            Ya tiene cuenta en otro perfil (vincularla, sin contraseña nueva)
+          </label>
+        )}
+
+        {form.conAcceso && (form.vincular && !inicial.conAcceso ? (
+          <Field label="Email de la cuenta que ya existe *" error={shown.accessEmail}
+            hint="Entrará a este perfil y a los suyos con la misma cuenta, con los permisos de su rol aquí.">
+            <Input value={form.accessEmail} onChange={e => set('accessEmail', e.target.value)}
+              type="text" inputMode="email" autoComplete="off" spellCheck={false} />
+          </Field>
+        ) : (
           <>
             <div className="helm-form-2">
               <Field label="Email de acceso *" error={shown.accessEmail}>
@@ -375,7 +481,7 @@ function PersonaModal({ inicial, onClose, onSave }) {
               Pásasela a {form.name.trim() || 'esta persona'} por un canal seguro y que la cambie al entrar.
             </FormNote>
           </>
-        )}
+        ))}
 
         {inicial.conAcceso && !form.conAcceso && (
           <FormNote tone="warn">

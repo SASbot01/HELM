@@ -1,4 +1,4 @@
-// HELM — el puesto de la plataforma (helm.s4sf.net/plataforma): las agencias
+// HELM — el puesto de la plataforma (helmm.app/plataforma): las agencias
 // que se han dado de alta, qué hacen y cuánto gastan. Se entra con la misma
 // cuenta de siempre; si no es de la plataforma, el servidor dice que no y se
 // vuelve a /admin.

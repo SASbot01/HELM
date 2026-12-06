@@ -7,6 +7,10 @@
 // administra el equipo pone al pipeline el nombre que ya ve en Equipo, sin un
 // campo nuevo que mantener.
 //
+// Hay pipelines que no pueden cambiar de nombre («School»: la academia mete ahí
+// los leads buscándolo por ese nombre). Esos se asignan con
+// crm_pipelines.responsable_id (la ficha de helm_team de quien lo lleva).
+//
 // Esto es el recorte del navegador. El control de acceso real de HELM lo hace
 // la app (entra con la anon key), igual que la matriz de permisos de
 // permisos.js. Nota para Alex: existe una rama (cursor/crm-pipeline-visibilidad)
@@ -64,12 +68,13 @@ export function veTodos(sesion, persona) {
  *   persona   → fila de helm_team de la sesión (para su nombre y rol)
  *
  * Si ve todos, devuelve la lista entera. Si es un miembro, devuelve solo los
- * pipelines cuyo nombre es el suyo. Puede quedar vacía: un miembro sin pipeline
+ * pipelines cuyo nombre es el suyo y los que tiene asignados (responsableId). Puede quedar vacía: un miembro sin pipeline
  * propio no ve tratos de otros, que es justo lo que se pide.
  */
 export function pipelinesVisibles(pipelines, sesion, persona) {
   const lista = Array.isArray(pipelines) ? pipelines : []
   if (veTodos(sesion, persona)) return lista
   const nombre = persona?.name || sesion?.nombre || ''
-  return lista.filter(p => nombresCoinciden(nombre, p.name))
+  const miId = persona?.id || sesion?.helmTeamId || null
+  return lista.filter(p => nombresCoinciden(nombre, p.name) || Boolean(miId && p.responsableId === miId))
 }

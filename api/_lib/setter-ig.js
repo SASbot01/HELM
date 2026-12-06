@@ -20,7 +20,7 @@
 // apruebe en el panel (Agentes → Setter de Instagram). En modo «auto» la manda.
 import { supabase } from '../lib/supabase.js'
 import { enContexto } from './contexto.js'
-import { llmChatConHerramientas, proveedorDe } from './llm.js'
+import { llmChat, llmChatConHerramientas, proveedorDe } from './llm.js'
 import { claudeTurno } from './anthropic.js'
 import { claveHelm } from './creditos.js'
 import { notificar } from './notificar.js'
@@ -68,6 +68,37 @@ export function normalizaConfig(c = {}) {
     aviso_ia: recorta(c.aviso_ia, 400),
     retraso_s: Math.min(600, Math.max(5, Math.round(Number(c.retraso_s) || 25))),
   }
+}
+
+// ── Estilo aprendido de chats reales ───────────────────────────────────────
+// El equipo pega o sube chats de ejemplo (los suyos, de DM reales) y Claude saca
+// una guía de estilo corta que entra en cada respuesta del setter. Solo se
+// aprende CÓMO escriben; los datos de los leads de esos chats no se guardan en
+// la guía. El setter sigue con la API oficial: solo contesta a quien escribe,
+// dentro de las 24 h, y con borradores si así está configurado.
+export const MAX_EJEMPLOS = 40000
+
+const SISTEMA_ESTILO = `Te paso conversaciones reales de mensajes directos de Instagram entre el equipo de una marca y sus leads. Saca una GUÍA DE ESTILO para que un asistente escriba exactamente como ese equipo. Español de España.
+
+Incluye, en viñetas cortas:
+- Tono y trato (tú/usted, cercanía, humor).
+- Largo de los mensajes y cuántos manda seguidos.
+- Emojis, signos y muletillas que usan (y los que no).
+- Cómo abren la conversación y cómo saludan.
+- Qué preguntan para cualificar y en qué orden.
+- Cómo llevan a la llamada o a la venta, y cómo cierran.
+- Objeciones que salen y cómo las responden.
+- 5 a 10 frases típicas literales, cortas.
+- Lo que NO hacen nunca.
+
+No incluyas nombres, teléfonos, emails ni ningún dato de los leads. Máximo 2.500 caracteres. Responde solo con la guía.`
+
+/** Saca la guía de estilo de los chats de ejemplo del perfil. */
+export async function aprendeEstilo(clientId, ejemplos) {
+  const texto = recorta(ejemplos, MAX_EJEMPLOS).trim()
+  if (texto.length < 200) throw Object.assign(new Error('Pega al menos un par de conversaciones completas para que aprenda algo.'), { statusCode: 400 })
+  const guia = await llmChat({ clientId, system: SISTEMA_ESTILO, messages: [{ role: 'user', content: texto }], maxTokens: 1500, temperature: 0.3 })
+  return recorta(guia, 3000).trim()
 }
 
 /** A qué perfil pertenece una cuenta profesional de Instagram (entry.id del webhook). */
@@ -369,7 +400,7 @@ ${avisoPendiente ? '8. Este es tu primer mensaje: el aviso de que eres un asiste
 LO QUE TIENES QUE SABER DE ${marca.toUpperCase()}
 ${cfg.instrucciones ? recorta(cfg.instrucciones, 6000) : '(sin instrucciones del equipo)'}
 ${cfg.preguntas ? `\nPREGUNTAS PARA CUALIFICAR (en este orden, adaptándolas):\n${recorta(cfg.preguntas, 2000)}\n` : ''}
-${biblia ? `\nLA MARCA (Biblia)\n${biblia}\n` : ''}
+${cfg.estilo ? `\nCÓMO ESCRIBE EL EQUIPO (aprendido de sus chats reales: imita el estilo, nunca copies datos de otros leads)\n${recorta(cfg.estilo, 3000)}\n` : ''}${biblia ? `\nLA MARCA (Biblia)\n${biblia}\n` : ''}
 ${datos && Object.keys(datos).length ? `\nLO QUE YA SABES DE ESTE LEAD: ${JSON.stringify(datos)}\n` : ''}
 Contesta SIEMPRE con la herramienta responder_dm.`
 }
@@ -402,7 +433,7 @@ async function marcaYBiblia(clientId) {
 
 export function enlaceDe(cfg, contactId) {
   if (cfg.objetivo === 'agendar' && cfg.form_id) {
-    const base = (process.env.HELM_PUBLIC_URL || 'https://helm.s4sf.net').replace(/\/$/, '')
+    const base = (process.env.HELM_PUBLIC_URL || 'https://helmm.app').replace(/\/$/, '')
     return `${base}/f/${cfg.form_id}${contactId ? `?c=${contactId}` : ''}`
   }
   return cfg.enlace || ''

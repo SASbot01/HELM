@@ -66,9 +66,10 @@ export const googleCredsMissing = () =>
 // entorno; lo demás es deducción para desarrollo.
 export function googleRedirectUri(req) {
   const path = '/api/google?action=callback'
-  if (process.env.HELM_PUBLIC_URL) {
-    return `${process.env.HELM_PUBLIC_URL.replace(/\/$/, '')}${path}`
-  }
+  // HELM_OAUTH_URL: el dominio registrado en Google Cloud, si no es (todavía)
+  // el público (ver igRedirectUri en instagram.js).
+  const base = process.env.HELM_OAUTH_URL || process.env.HELM_PUBLIC_URL
+  if (base) return `${base.trim().replace(/\/$/, '')}${path}`
   const fwdHost = req?.headers?.['x-forwarded-host']
   if (fwdHost) return `${req.headers['x-forwarded-proto'] || 'https'}://${fwdHost}${path}`
   try {

@@ -50,6 +50,6 @@ export default {
   ],
   instalarTodo: {
     explica: 'Un conector MCP es una URL que le das a Claude una vez. En claude.ai, ve a Personalizar → Conectores → + Añadir conector personalizado y pega la URL de tu HELM:',
-    comando: 'https://helm.s4sf.net/api/mcp/<tu-token-de-HELM>',
+    comando: 'https://helmm.app/api/mcp/<tu-token-de-HELM>',
   },
 }

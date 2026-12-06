@@ -6,15 +6,19 @@
 // videollamada — y encima de cada evento HELM guarda lo suyo: en qué acabó,
 // de qué contacto del CRM era y las notas. Eso no lo pisa ninguna
 // sincronización posterior.
+//
+// La sección tiene dos pestañas: «Calendario» (esto) y «Estudio de llamadas»
+// (las transcripciones de Fathom de cada perfil, analizadas: ./llamadas/Estudio.jsx).
 import { useEffect, useMemo, useState } from 'react'
 import {
   ChevronLeft, ChevronRight, Plus, Trash2, RefreshCw, Video, ExternalLink,
-  Users, PhoneCall, AlertTriangle,
+  Users, PhoneCall, AlertTriangle, CalendarDays, Sparkles,
 } from 'lucide-react'
 import { supabase, fetchRows, fetchRowsOrError, googleApi, MISSING_TABLE } from '../lib'
-import { Drawer, Modal, Field, Input, Textarea, Select, Empty, FormNote, SearchSelect } from '../ui'
+import { Drawer, Modal, Field, Input, Textarea, Select, Empty, FormNote, SearchSelect, Tabs } from '../ui'
 import { roleLabel } from '../equipo/roles'
 import MigracionPendiente from '../MigracionPendiente'
+import Estudio from './llamadas/Estudio'
 
 const DOW = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
@@ -62,7 +66,32 @@ const toLocalInput = (iso) => {
 }
 const fromLocalInput = (v) => (v ? new Date(v).toISOString() : null)
 
+const PESTANAS = [
+  { key: 'calendario', label: 'Calendario', icon: <CalendarDays size={15} /> },
+  { key: 'estudio', label: 'Estudio de llamadas', icon: <Sparkles size={15} /> },
+]
+
+// La pestaña es estado local: al volver a Llamadas se entra por el calendario,
+// que es lo que se mira a diario. Las dos se quedan montadas (la otra, oculta):
+// al ir y volver no se pierde el mes, los filtros ni la ficha abierta, ni se
+// relanza la sincronización con Google. El Estudio se monta la primera vez
+// que se abre: quien no lo mira no paga sus peticiones.
 export default function Llamadas({ clientId, onNavigate }) {
+  const [tab, setTab] = useState('calendario')
+  const [estudioVisto, setEstudioVisto] = useState(false)
+  const cambia = (t) => { setTab(t); if (t === 'estudio') setEstudioVisto(true) }
+  return (
+    <div>
+      <Tabs tabs={PESTANAS} value={tab} onChange={cambia} />
+      <div style={{ marginTop: 16 }}>
+        <div hidden={tab !== 'calendario'}><Calendario clientId={clientId} onNavigate={onNavigate} /></div>
+        {estudioVisto && <div hidden={tab !== 'estudio'}><Estudio clientId={clientId} activa={tab === 'estudio'} /></div>}
+      </div>
+    </div>
+  )
+}
+
+function Calendario({ clientId, onNavigate }) {
   const [cursor, setCursor] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1) })
   const [items, setItems] = useState(null)
   const [fatal, setFatal] = useState(null)

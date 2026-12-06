@@ -34,7 +34,6 @@ const FilmmakingParaTodo = perezoso(() => import('./pages/filmmakingparatodo/Fil
 const FormularioPublico = perezoso(() => import('./pages/FormularioPublico.jsx'))
 const PrimerMapa = perezoso(() => import('./pages/PrimerMapa.jsx'))
 const SilvestreValor = perezoso(() => import('./pages/SilvestreValor.jsx'))
-const DetrasPdf = perezoso(() => import('./pages/DetrasPdf.jsx'))
 const PortalDocumentos = perezoso(() => import('./pages/PortalDocumentos.jsx'))
 const AltaHelm = perezoso(() => import('./pages/AltaHelm.jsx'))
 const PaginaInicio = perezoso(() => import('./pages/PaginaInicio.jsx'))
@@ -45,7 +44,10 @@ const Accesos = perezoso(() => import('./pages/Accesos.jsx'))
 const SocioIA = perezoso(() => import('./pages/inicio/socio/SocioIA.jsx'))
 const Gracias = perezoso(() => import('./pages/inicio/socio/Gracias.jsx'))
 const Legal = perezoso(() => import('./pages/inicio/socio/Legal.jsx'))
+// Las legales de HELM (las URL que se dan a X, Google, TikTok y LinkedIn).
+const LegalHelm = perezoso(() => import('./pages/legal/LegalHelm.jsx'))
 const AgentOS = perezoso(() => import('./agents/AgentOS.jsx'))
+const RutaAgentes = perezoso(() => import('./agents/RutaAgentes.jsx'))
 const WebHelm = perezoso(() => import('./pages/web/Web.jsx'))
 const Plataforma = perezoso(() => import('./helm/Plataforma.jsx'))
 // El tema de HELM va después de theme.css (que carga HelmApp) para mandar sobre él.
@@ -69,10 +71,19 @@ const PORTADAS_POR_DOMINIO = {
   'www.enformaconhugo.com': PaginaInicioHugo,
 }
 
-// El panel vive en helm.s4sf.net. Por un dominio de marca (s4sf.net,
+// El panel vive en helmm.app. Hasta noviembre de 2026 vivió en helm.s4sf.net:
+// lo que se abra allí salta al mismo sitio en el dominio nuevo (los /api del
+// viejo siguen contestando mientras queden webhooks y conectores con ese nombre;
+// la sesión no viaja, hay que volver a entrar). Por un dominio de marca (s4sf.net,
 // enformaconhugo.com) solo se sirve lo público: quien abre ahí /admin, /login
 // o un /<perfil> salta al mismo sitio en el dominio del panel.
-const DOMINIO_PANEL = 'helm.s4sf.net'
+const DOMINIO_PANEL = 'helmm.app'
+const DOMINIOS_VIEJOS = ['helm.s4sf.net']
+const mudado = DOMINIOS_VIEJOS.includes(window.location.hostname)
+if (mudado) {
+  const { pathname, search, hash } = window.location
+  window.location.replace(`https://${DOMINIO_PANEL}${pathname}${search}${hash}`)
+}
 function SoloEnElPanel({ children }) {
   const enMarca = Boolean(PORTADAS_POR_DOMINIO[window.location.hostname])
   useEffect(() => {
@@ -131,7 +142,7 @@ function ScrollToTop() {
   return null
 }
 
-createRoot(document.getElementById('root')).render(
+if (!mudado) createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ThemeProvider>
       <BrowserRouter>
@@ -162,7 +173,7 @@ createRoot(document.getElementById('root')).render(
               es lo que autentica. Solo en el dominio del panel, como /registro,
               y ANTES de /:slug/*, que si no leería "alta" como slug de perfil. */}
           <Route path="/alta/:token" element={<SoloEnElPanel><AltaHelm /></SoloEnElPanel>} />
-          {/* La misma alta sin enlace (helm.s4sf.net/alta): para el negocio que
+          {/* La misma alta sin enlace (helmm.app/alta): para el negocio que
               aún no tiene perfil. Deja sus datos, responde, y le llega a la
               agencia de ?a=<slug>, que le crea el perfil desde Perfiles → Altas. */}
           <Route path="/alta" element={<SoloEnElPanel><AltaHelm publica /></SoloEnElPanel>} />
@@ -171,11 +182,6 @@ createRoot(document.getElementById('root')).render(
               /:slug/*, que si no leería "silvestreai" como slug de perfil. */}
           <Route path="/silvestreai" element={<Navigate to="/silvestreai/valor" replace />} />
           <Route path="/silvestreai/valor" element={<SilvestreValor />} />
-          {/* Detrás de Cámara · lead magnet "Chuleta de parámetros": el mismo
-              formulario que /valor, pero entrega el PDF + acceso a Skool y el
-              lead va al perfil detras-de-camra (embudo "Lead magnet"). Pública,
-              así que ANTES de /:slug/*. */}
-          <Route path="/pdf" element={<DetrasPdf />} />
           {/* La cara pública de la marca: el enlace de la bio de Instagram. Un
               solo path para todas las marcas — PaginaInicioPorHost mira el
               dominio y decide cuál enseña, así que enformaconhugo.com y s4sf.net
@@ -190,8 +196,8 @@ createRoot(document.getElementById('root')).render(
               formulario. Públicas, así que ANTES de /:slug/*. */}
           <Route path="/clase" element={<Clase />} />
           <Route path="/empresas" element={<SocioIA />} />
-          {/* HELM Academy: el formulario de entrada al Skool (guarda en el CRM y
-              redirige al Skool). Y /accesos: la solicitud de acceso a AI para
+          {/* HELM Academy: la landing que lleva al quiz de la academia
+              (academy.helmm.app). Y /accesos: la solicitud de acceso a AI para
               todo (nombre y correo) que aprueba Alex. Públicas. */}
           <Route path="/helm-academy" element={<Suspense fallback={null}><HelmAcademy /></Suspense>} />
           <Route path="/accesos" element={<Suspense fallback={null}><Accesos /></Suspense>} />
@@ -209,10 +215,14 @@ createRoot(document.getElementById('root')).render(
           <Route path="/gracias" element={<Gracias />} />
           <Route path="/privacidad" element={<Legal pagina="privacidad" />} />
           <Route path="/aviso-legal" element={<Legal pagina="aviso-legal" />} />
+          <Route path="/legal/privacidad" element={<LegalHelm pagina="privacidad" />} />
+          <Route path="/legal/condiciones" element={<LegalHelm pagina="condiciones" />} />
           {/* Agent OS — el taller del operador. Solo superadmin: la propia
               página lo comprueba y api/agents.js lo exige en el servidor. Va
               ANTES de /:slug/*, que si no leería "agents" como slug de perfil. */}
           <Route path="/agents/*" element={<SoloEnElPanel><AgentOS /></SoloEnElPanel>} />
+          {/* El mapa de los agentes: solo para la agencia de la casa (lo decide api/agentes-ruta.js). */}
+          <Route path="/helm-agentsroute" element={<SoloEnElPanel><RutaAgentes /></SoloEnElPanel>} />
           {/* HELM — app limpia (CRM · Ventas · Diario · Finanzas · Chat · Ajustes).
               /admin entra sin perfil fijado (redirige al último usado) y
               /<slug> abre directamente ese perfil: /silvestre, /enformaconhugo… */}

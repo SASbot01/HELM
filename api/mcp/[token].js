@@ -5,7 +5,7 @@
 // el trabajo de pensar; esto solo le da los datos y le deja añadir.
 //
 // Alta en claude.ai → Ajustes → Conectores → Añadir conector personalizado,
-// con la URL https://helm.s4sf.net/api/mcp/<HELM_MCP_TOKEN>.
+// con la URL https://helmm.app/api/mcp/<HELM_MCP_TOKEN>.
 //
 // Autenticación: el token secreto de la URL. (claude.ai también deja mandar
 // cabeceras; con la URL basta.) Quien tenga la URL entra, así que se trata como una
@@ -215,13 +215,13 @@ const TOOLS = [
   },
   {
     name: 'metricas',
-    description: 'Las métricas reales de Instagram de un perfil de HELM: cada publicación suya con sus visitas, alcance, likes, comentarios, guardados, compartidos, retención media (reels) y seguidores ganados, más un resumen de la cuenta (medianas) y un estudio ya calculado: las más y menos vistas, las más guardadas, la mediana por día de la semana, si las más vistas retienen más, conclusiones y propuestas para la próxima semana. Úsalo para estudiar qué funciona en la cuenta: cruza el texto y la fecha de cada pieza con "calendario" y con el "corpus" para ver qué ganchos, temas y formatos rinden, y guarda las conclusiones con "guardar_memoria". Los datos son los de la última sincronización (viene la fecha); con actualizar=true se vuelven a traer de Instagram antes de responder, que tarda unos segundos. Por defecto el texto de cada publicación va recortado; con detalle="completo", entero. Si hay más publicaciones que las pedidas, "hay_mas": true (sube "limite" o acota con "dias").',
+    description: 'Las métricas reales de Instagram de un perfil de HELM: cada publicación suya con sus visitas, alcance, likes, comentarios, guardados, compartidos, retención media (reels) y seguidores ganados, más un resumen de la cuenta (medianas) y un estudio ya calculado: las más y menos vistas, las más guardadas, la mediana por día de la semana, si las más vistas retienen más, conclusiones y propuestas para la próxima semana. Úsalo para estudiar qué funciona en la cuenta: cruza el texto y la fecha de cada pieza con "calendario" y con el "corpus" para ver qué ganchos, temas y formatos rinden, y guarda las conclusiones con "guardar_memoria". Los datos son los de la última sincronización (viene la fecha); con actualizar=true se vuelven a traer de Instagram antes de responder, que tarda unos segundos. Por defecto el texto de cada publicación va recortado; con detalle="completo", entero. El resumen y el estudio cuentan TODAS las publicaciones del periodo (con "dias", las de esos días; sin él, todas las guardadas); "limite" solo decide cuántas van en la lista. Si hay más de las que van en la lista, "hay_mas": true (sube "limite" o acota con "dias").',
     inputSchema: {
       type: 'object',
       properties: {
         perfil: PERFIL,
-        limite: { type: 'integer', minimum: 1, maximum: 200, description: 'Cuántas publicaciones, de la más reciente hacia atrás. Por defecto 60, máximo 200. El estudio se calcula sobre ellas.' },
-        dias: { type: 'integer', minimum: 1, description: 'Solo las publicadas en los últimos N días, p. ej. 15.' },
+        limite: { type: 'integer', minimum: 1, maximum: 200, description: 'Cuántas publicaciones van en la lista, de la más reciente hacia atrás. Por defecto 60, máximo 200. No cambia el resumen ni el estudio, que cuentan todas las del periodo.' },
+        dias: { type: 'integer', minimum: 1, description: 'Solo las publicadas en los últimos N días, p. ej. 15. Es el periodo del resumen y del estudio.' },
         detalle: { type: 'string', enum: ['resumen', 'completo'], description: '"resumen" (por defecto): el texto de cada publicación recortado a 200 caracteres. "completo": entero.' },
         actualizar: { type: 'boolean', description: 'true para sincronizar con Instagram antes de leer.' },
       },
@@ -240,6 +240,25 @@ const TOOLS = [
         prueba: PRUEBA,
       },
       required: ['contenido'],
+    },
+  },
+  {
+    name: 'fabrica',
+    description: 'La Fábrica de HELM: los procesos/TAREAS internos que la plataforma lleva sobre CADA perfil de cliente, repartidos por agentes (carriles) y movidos por estados. NO es el CRM del cliente (eso son sus leads): es el tablero de trabajo interno, que solo ve la plataforma. Agentes (carriles): Estrategia, Marketing y contenido, Comercial y ventas, Seguridad y legal, Operaciones y entrega. Estados: backlog (Por hacer), curso (En curso), revision (En revisión · comité), bloqueada, hecho. `perfil` = el perfil de cliente cuyos procesos operas (su slug o nombre, p. ej. "elenafontecha"). accion="tareas": sin `perfil`, resume todos los perfiles que tienen procesos; con `perfil`, lista sus tareas por agente (y filtra por agente o estado). "crear": crea una tarea (necesita perfil, titulo y agente). "mover": cambia el estado (y, opcional, el agente) y añade nota de avance. "anotar": añade una nota. La tarea se identifica por su id o su título exacto.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['tareas', 'mover', 'anotar', 'crear'], description: 'Qué hacer. Por defecto "tareas" (listar).' },
+        perfil: { type: 'string', description: 'El perfil de cliente cuyos procesos operas (slug o nombre, p. ej. "elenafontecha"). Obligatorio para crear/mover/anotar; opcional al listar.' },
+        agente: { type: 'string', description: 'Carril/agente: Estrategia · Marketing y contenido · Comercial y ventas · Seguridad y legal · Operaciones y entrega.' },
+        estado: { type: 'string', enum: ['backlog', 'curso', 'revision', 'bloqueada', 'hecho'], description: 'Estado para filtrar, o el estado nuevo al mover o crear.' },
+        tarea: { type: 'string', description: 'La tarea a mover o anotar: su id (uuid) o su título exacto.' },
+        titulo: { type: 'string', description: 'El título de la tarea nueva (accion="crear").' },
+        detalle: { type: 'string', description: 'Descripción de la tarea (al crear).' },
+        fase: { type: 'string', description: 'Fase/etiqueta corta de la tarea (al crear), p. ej. "0".' },
+        nota: { type: 'string', description: 'Nota de avance que se añade a la tarea.' },
+        prueba: PRUEBA,
+      },
     },
   },
 ]
@@ -859,6 +878,8 @@ const HERRAMIENTAS = {
         aviso = `No se ha podido sincronizar con Instagram (${String(e?.message || e).slice(0, 160)}). Van los datos de la última vez.`
       }
     }
+    // `limite` solo recorta la lista: el resumen y el estudio cuentan todas las
+    // del periodo, como el Informe de contenido del panel (ver informeIg).
     const pedidas = Math.min(Math.max(Number(limite) || 60, 1), 200)
     const inf = await informeIg(supabase, c.id, { limite: pedidas, dias })
     if (!inf.conectado) throw new Error(`${c.name} no tiene Instagram conectado. Se conecta en HELM → Ajustes → Integraciones → Instagram.`)
@@ -866,13 +887,13 @@ const HERRAMIENTAS = {
       aviso ||= dias ? `No hay publicaciones en los últimos ${dias} días.` : 'Todavía no hay métricas guardadas. Vuelve a llamar con actualizar=true.'
     }
     const { conectado: _c, publicaciones, ...resto } = inf
-    // Puede haber más si ha llegado justo el tope pedido.
-    const hayMas = publicaciones.length === pedidas && pedidas < 200
+    const total = inf.resumen?.publicaciones || publicaciones.length
+    const hayMas = total > publicaciones.length
     return {
       perfil: c.slug, ...(aviso ? { aviso } : {}), ...resto,
       publicaciones: detalle === 'completo' ? publicaciones : publicaciones.map(p => ({ ...p, texto: recorta(p.texto, 200) })),
       hay_mas: hayMas,
-      ...(hayMas ? { nota: `Hay más publicaciones: sube "limite" (máximo 200) o acota con "dias".` } : {}),
+      ...(hayMas ? { nota: `Van las ${publicaciones.length} publicaciones más recientes de ${total}. El resumen y el estudio cuentan las ${total}. Para ver más en la lista, sube "limite" (máximo 200) o acota con "dias".` } : {}),
     }
   },
 
@@ -909,6 +930,85 @@ const HERRAMIENTAS = {
     }).select('id').single()
     if (error) throw error
     return { guardado: true, id: data.id, en, hecho: `Nota de ${texto.length} caracteres guardada en ${en}.`, comprobar: ver }
+  },
+
+  // La Fábrica de software: tablero de tareas (reutiliza el CRM). Solo el enlace
+  // del operador la ve (no está en DEL_CLIENTE). Opera sobre el perfil
+  // "fabrica-software" por defecto.
+  async fabrica({ accion = 'tareas', perfil, agente, estado, tarea, titulo, detalle, fase, nota, prueba }) {
+    const AGENTES = ['Estrategia', 'Marketing y contenido', 'Comercial y ventas', 'Seguridad y legal', 'Operaciones y entrega']
+    const ESTADOS = { backlog: 'Por hacer', curso: 'En curso', revision: 'En revisión · comité', bloqueada: 'Bloqueada', hecho: 'Hecho' }
+    const hoy = new Date().toISOString().slice(0, 10)
+    const agenteValido = (a) => { const n = String(a || '').trim().toLowerCase(); return AGENTES.find(x => x.toLowerCase() === n) || null }
+    const listaAgentes = AGENTES.join(' · ')
+
+    if (accion === 'tareas') {
+      // Sin perfil: resumen de todos los perfiles que tienen procesos.
+      if (!perfil) {
+        const { data, error } = await supabase.from('fabrica_tareas').select('estado, clients(slug, name)')
+        if (error) throw error
+        const m = new Map()
+        for (const t of data || []) {
+          const slug = t.clients?.slug || '—'
+          const e = m.get(slug) || { perfil: slug, cliente: t.clients?.name || slug, total: 0, porEstado: {} }
+          e.total++; e.porEstado[ESTADOS[t.estado] || t.estado] = (e.porEstado[ESTADOS[t.estado] || t.estado] || 0) + 1
+          m.set(slug, e)
+        }
+        return { total: (data || []).length, perfiles: [...m.values()], nota: 'Pasa "perfil" (p. ej. "elenafontecha") para ver sus tareas por agente.' }
+      }
+      const c = await perfilDe(perfil)
+      let q = supabase.from('fabrica_tareas').select('id, agente, estado, titulo, fase').eq('client_id', c.id)
+      if (estado) q = q.eq('estado', estado)
+      if (agente) { const a = agenteValido(agente); if (!a) throw new Error(`Agente no válido. Los carriles: ${listaAgentes}.`); q = q.eq('agente', a) }
+      const { data, error } = await q.order('agente')
+      if (error) throw error
+      const porAg = {}
+      for (const t of data || []) (porAg[t.agente] ||= []).push({ id: t.id, titulo: t.titulo, estado: ESTADOS[t.estado] || t.estado, fase: t.fase || undefined })
+      return { perfil: c.slug, cliente: c.name, total: (data || []).length, agentes: Object.entries(porAg).map(([ag, ts]) => ({ agente: ag, tareas: ts.length, lista: ts })) }
+    }
+
+    if (!perfil) throw new Error('Di en qué perfil con "perfil" (p. ej. "elenafontecha").')
+    const c = await perfilDe(perfil)
+
+    if (accion === 'crear') {
+      if (!titulo) throw new Error('Para crear una tarea pasa "titulo".')
+      const a = agenteValido(agente)
+      if (!a) throw new Error(`Di a qué agente va (argumento "agente"). Los carriles: ${listaAgentes}.`)
+      const est = estado && ESTADOS[estado] ? estado : 'backlog'
+      const hecho = `Crear «${titulo}» en ${a} (${ESTADOS[est]}) · ${c.name}.`
+      if (prueba) return { prueba: true, haria: hecho, hecho: `Ensayo, nada escrito. ${hecho}` }
+      const { data, error } = await supabase.from('fabrica_tareas').insert({
+        client_id: c.id, agente: a, estado: est, titulo,
+        detalle: detalle || null, fase: fase || null,
+        notas: nota ? [{ fecha: hoy, texto: String(nota) }] : [],
+      }).select('id').single()
+      if (error) throw error
+      return { creada: { id: data.id, titulo, agente: a, estado: ESTADOS[est], perfil: c.slug }, hecho }
+    }
+
+    // mover / anotar
+    if (!tarea) throw new Error('Di qué tarea con "tarea" (su id o su título exacto; míralos con accion="tareas").')
+    const { data: todas, error: et } = await supabase.from('fabrica_tareas').select('id, titulo, agente, estado, notas').eq('client_id', c.id)
+    if (et) throw et
+    const esId = UUID.test(String(tarea))
+    const t = esId ? (todas || []).find(x => x.id === tarea) : (todas || []).find(x => x.titulo.toLowerCase() === String(tarea).trim().toLowerCase())
+    if (!t) throw new Error(`No encuentro la tarea "${tarea}" en ${c.slug}. Usa su id o su título exacto (accion="tareas").`)
+    const cambios = { updated_at: new Date().toISOString() }
+    const dicho = []
+    if (accion === 'mover') {
+      if (!estado || !ESTADOS[estado]) throw new Error(`Di el "estado" nuevo: ${Object.keys(ESTADOS).join(', ')}.`)
+      cambios.estado = estado; dicho.push(`${ESTADOS[t.estado] || t.estado} → ${ESTADOS[estado]}`)
+      if (agente) { const a = agenteValido(agente); if (!a) throw new Error(`Agente no válido. Los carriles: ${listaAgentes}.`); cambios.agente = a; dicho.push(`agente → ${a}`) }
+    } else if (accion === 'anotar' && !nota) {
+      throw new Error('Para anotar pasa "nota".')
+    }
+    if (nota) { cambios.notas = [...(Array.isArray(t.notas) ? t.notas : []), { fecha: hoy, texto: String(nota) }]; if (accion === 'anotar') dicho.push('nota añadida') }
+    if (dicho.length === 0) throw new Error('Nada que cambiar: pasa "estado" (mover) o "nota" (anotar).')
+    const hecho = `${t.titulo}: ${dicho.join(' · ')}.`
+    if (prueba) return { prueba: true, tarea: t.titulo, haria: dicho.join(' · '), hecho: `Ensayo, nada escrito. ${hecho}` }
+    const { error: eu } = await supabase.from('fabrica_tareas').update(cambios).eq('id', t.id)
+    if (eu) throw eu
+    return { tarea: t.titulo, cambio: dicho.join(' · '), hecho }
   },
 }
 

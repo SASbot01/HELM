@@ -14,7 +14,7 @@
 // }
 //
 // Variables de entorno:
-//   HELM_PUBLIC_URL → URL pública de HELM (https://helm.s4sf.net). Es a donde
+//   HELM_PUBLIC_URL → URL pública de HELM (https://helmm.app). Es a donde
 //                     Telegram manda los mensajes; sin ella no hay webhook que
 //                     registrar y la tarjeta de Ajustes lo dice en vez de fallar.
 //

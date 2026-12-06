@@ -9,7 +9,7 @@
 //          desactiva el webhook si falla mucho.
 //
 // En el panel de la app de Meta: Instagram → Webhooks → URL de devolución de
-// llamada https://helm.s4sf.net/api/ig-webhook, el mismo token de verificación
+// llamada https://helmm.app/api/ig-webhook, el mismo token de verificación
 // y el campo «messages» suscrito. Ver docs/setter-instagram.md.
 import crypto from 'node:crypto'
 import { procesarWebhook, arrancaBarrido } from './_lib/setter-ig.js'

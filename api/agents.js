@@ -517,7 +517,7 @@ async function handler(req, res) {
       const { error: e2 } = await supabase.from('agent_mcp_tokens')
         .insert(clientId ? { token_hash, client_id: clientId } : { token_hash, agencia_id: agenciaId })
       if (e2) throw e2
-      const base = process.env.HELM_PUBLIC_URL || 'https://helm.s4sf.net'
+      const base = process.env.HELM_PUBLIC_URL || 'https://helmm.app'
       return res.status(200).json({ url: `${base}/api/mcp/${token}` })
     }
 

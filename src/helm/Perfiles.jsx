@@ -10,6 +10,7 @@ import TelegramAgencia from './TelegramAgencia'
 import AltasRecibidas, { DetalleAlta } from './AltasRecibidas'
 import AccesosRecibidos from './AccesosRecibidos'
 import { Modal, Field, Input, FormNote } from './ui'
+import { perfilesPropios } from './perfilesPropios'
 import './perfiles.css'
 
 export default function Perfiles({ clients, loading, lastId, email, producto, onPick, onNew, onUsers, onLogout, onChanged }) {
@@ -25,7 +26,7 @@ export default function Perfiles({ clients, loading, lastId, email, producto, on
   const [conTelegram, setConTelegram] = useState(false)  // el botón del bot: solo si la agencia lo tiene
   const [bienvenida, setBienvenida] = useState(null)  // { saldo, pagado }: la oferta de la agencia nueva
   const [recarga, setRecarga] = useState(0)         // para que el botón relea el saldo
-  // Las altas del enlace público (helm.s4sf.net/alta): la bandeja y la que está abierta.
+  // Las altas del enlace público (helmm.app/alta): la bandeja y la que está abierta.
   const [altas, setAltas] = useState(null)
   const [falloAltas, setFalloAltas] = useState(null)
   const [verAltas, setVerAltas] = useState(false)
@@ -38,10 +39,9 @@ export default function Perfiles({ clients, loading, lastId, email, producto, on
   const navigate = useNavigate()
 
   // La plataforma ve los perfiles de todas las agencias, pero en su tablero
-  // solo salen los de su agencia: los demás se abren desde /plataforma.
-  const propios = useMemo(() => (
-    agencia?.plataforma && agencia.id ? clients.filter(c => !c.agencia_id || c.agencia_id === agencia.id) : clients
-  ), [clients, agencia])
+  // solo salen los de su agencia: los demás se abren desde /plataforma. El
+  // selector de arriba (HelmApp) filtra con la misma regla.
+  const propios = useMemo(() => perfilesPropios(clients, agencia), [clients, agencia])
   const lista = useMemo(() => {
     const t = q.trim().toLowerCase()
     if (!t) return propios

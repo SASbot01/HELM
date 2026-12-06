@@ -325,12 +325,55 @@ function Config({ clientId, estado, onGuardada }) {
         <small className="sig-ayuda">Junta los mensajes que llegan seguidos y no contesta como un robot a los dos segundos.</small>
       </label>
 
+      <ChatsEjemplo clientId={clientId} config={c} onAprendido={(cfg) => { setC(x => ({ ...x, ejemplos: cfg.ejemplos, estilo: cfg.estilo, estilo_en: cfg.estilo_en })); onGuardada() }} />
+
       <p className="sig-ayuda">Usa también la Biblia del perfil para el tono y lo que vende.</p>
       <div className="sig-fila">
         <button type="button" className="ag-btn primario" onClick={guardar} disabled={guardando}>{guardando ? <Loader2 size={14} className="sig-gira" /> : <Check size={14} />} Guardar</button>
         {msj && <span className={msj === 'Guardado' ? 'sig-ok' : 'ag-error'}>{msj}</span>}
       </div>
     </section>
+  )
+}
+
+// ── Chats de ejemplo ────────────────────────────────────────────────────────
+// El equipo pega o sube chats reales de DM y Claude saca la guía de estilo con
+// la que el setter escribe como ellos. Solo aprende el estilo: sigue
+// contestando únicamente a quien escribe, dentro de las 24 h de Instagram.
+function ChatsEjemplo({ clientId, config, onAprendido }) {
+  const [texto, setTexto] = useState(config.ejemplos || '')
+  const [ocupado, setOcupado] = useState(false)
+  const [msj, setMsj] = useState('')
+  async function leerArchivos(e) {
+    const files = [...(e.target.files || [])]
+    const partes = await Promise.all(files.map(f => f.text()))
+    setTexto(t => [t, ...partes].filter(Boolean).join('\n\n---\n\n').slice(0, 40000))
+    e.target.value = ''
+  }
+  async function aprender() {
+    setOcupado(true); setMsj('')
+    try { const r = await setterIgApi.ejemplos(clientId, texto); onAprendido(r.config); setMsj(texto.trim() ? 'Estilo aprendido' : 'Chats borrados') }
+    catch (err) { setMsj(err.message) }
+    setOcupado(false)
+  }
+  return (
+    <fieldset>
+      <legend>Chats de ejemplo (para que escriba como tu equipo)</legend>
+      <small className="sig-ayuda">Pega conversaciones reales de DM o sube archivos .txt exportados. Aprende el tono, el largo, cómo cualifica y cómo lleva a la llamada. No guarda los datos de esos leads en la guía.</small>
+      <textarea rows={8} value={texto} maxLength={40000} onChange={e => setTexto(e.target.value)} placeholder={'Lead: Hola, vi tu reel de…\nNosotros: ¡Hola! Qué bien que escribas…'} />
+      <div className="sig-fila">
+        <label className="ag-btn">Subir .txt<input type="file" accept=".txt,text/plain" multiple hidden onChange={leerArchivos} /></label>
+        <button type="button" className="ag-btn primario" onClick={aprender} disabled={ocupado}>{ocupado ? <Loader2 size={14} className="sig-gira" /> : <Check size={14} />} Aprender su estilo</button>
+        <small className="sig-ayuda">{texto.length.toLocaleString('es-ES')} / 40.000</small>
+        {msj && <span className={msj === 'Estilo aprendido' || msj === 'Chats borrados' ? 'sig-ok' : 'ag-error'}>{msj}</span>}
+      </div>
+      {config.estilo && (
+        <details open>
+          <summary>Guía de estilo que usa ahora{config.estilo_en ? ` · ${new Date(config.estilo_en).toLocaleDateString('es-ES')}` : ''}</summary>
+          <pre className="sig-estilo">{config.estilo}</pre>
+        </details>
+      )}
+    </fieldset>
   )
 }
 

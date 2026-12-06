@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Check, Copy, Link2, RefreshCw, Unlink, Cpu, AlertTriangle, Palette, ShieldCheck,
   ShoppingCart, CalendarDays, Folder, FileText, ChevronRight, Search,
-  Download, Sparkles, Image as ImageIcon, Trash2, Eye, Pencil, Send,
+  Download, Sparkles, Image as ImageIcon, Trash2, Eye, Pencil, Send, MessageCircle,
 } from 'lucide-react'
-import { stripeApi, wooApi, iaApi, MODELO_CLAUDE_DEFECTO, googleApi, instagramApi, calendlyApi, telegramApi, brandOf, saveBrand, uploadLogo, MAX_LOGO_MB, DEFAULT_SUBTITLE } from '../lib'
+import { stripeApi, wooApi, iaApi, MODELO_CLAUDE_DEFECTO, googleApi, instagramApi, calendlyApi, telegramApi, whatsappAvisosApi, brandOf, saveBrand, uploadLogo, MAX_LOGO_MB, DEFAULT_SUBTITLE } from '../lib'
 import { Panel, Field, Input, Select, Tabs, Empty } from '../ui'
 import { normalizaHex } from '../theme'
 import {
@@ -15,6 +15,7 @@ import {
 } from '../permisos'
 import { rolesDelProducto } from '../equipo/roles'
 import { agentsApi } from '../../agents/api'
+import { FathomCard } from './llamadas/Estudio'
 
 function Badge({ tone, children }) {
   return <span className={'helm-badge ' + (tone || '')}>{children}</span>
@@ -433,7 +434,7 @@ function InstagramCard({ clientId }) {
     try { const r = await fn(); if (ok) setMsg(ok(r)); await load() } catch (err) { setError(err.message) }
     setBusy(false)
   }
-  const conectar = () => hacer(async () => { window.location.href = (await instagramApi.authUrl(clientId)).url })
+  const conectar = (publicar = false) => hacer(async () => { window.location.href = (await instagramApi.authUrl(clientId, { publicar })).url })
   const pegar = (e) => { e.preventDefault(); return hacer(async () => { await instagramApi.link(clientId, token.trim()); setToken('') }, () => 'Instagram conectado.') }
   const sincronizar = () => hacer(() => instagramApi.sync(clientId), r => `${r.sincronizadas} publicaciones sincronizadas.`)
   const desconectar = () => {
@@ -472,6 +473,26 @@ function InstagramCard({ clientId }) {
                 </button>
               </div>
             </div>
+            {status.publicar === true && (
+              <div className="helm-settings-ok">Puede publicar en Instagram desde HELM.</div>
+            )}
+            {status.publicar === false && (
+              <div className="helm-settings-row">
+                <div>
+                  <b>No puede publicar desde HELM</b>
+                  <small>
+                    La conexión solo da métricas. Para publicar hay que volver a conectar pidiendo ese permiso, en un navegador
+                    con la sesión de Instagram de @{status.username || 'la cuenta'} abierta. Si la app de Meta está en modo
+                    desarrollo, la cuenta tiene que ser tester de la app.
+                  </small>
+                </div>
+                {status.oauth && (
+                  <div className="helm-settings-actions">
+                    <button className="helm-btn primary" onClick={() => conectar(true)} disabled={busy}>Conectar con permiso de publicar</button>
+                  </div>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -481,7 +502,9 @@ function InstagramCard({ clientId }) {
             </p>
             {status.oauth && (
               <div>
-                <button className="helm-btn primary" onClick={conectar} disabled={busy}>Conectar con Instagram</button>
+                <button className="helm-btn primary" onClick={() => conectar()} disabled={busy}>Conectar con Instagram</button>
+                {' '}
+                <button className="helm-btn" onClick={() => conectar(true)} disabled={busy}>Conectar con permiso de publicar</button>
               </div>
             )}
             <form onSubmit={pegar}>
@@ -812,6 +835,250 @@ function TelegramCard({ clientId }) {
             </small>
           </>
         )}
+
+        {msg && <div className="helm-settings-ok">{msg}</div>}
+        {error && <div className="helm-formerror">{error}</div>}
+      </div>
+    </Panel>
+  )
+}
+
+// ── Avisos de leads por WhatsApp (solo Silvestre AI) ───────────────────────
+// Cada lead nuevo del CRM de los perfiles de la agencia (menos los excluidos,
+// web-seller de serie) salta a un grupo de WhatsApp. La sesión la lleva un
+// servicio aparte en el servidor; aquí se vincula con el QR, se elige el grupo
+// y se enciende. Solo la ven quienes administran Silvestre AI: si el servidor
+// dice que no (403), la tarjeta no se pinta.
+const formatoNumero = (n) => {
+  const m = String(n || '').match(/^\+34(\d{3})(\d{3})(\d{3})$/)
+  return m ? `+34 ${m[1]} ${m[2]} ${m[3]}` : (n || '')
+}
+
+function WhatsappAvisosCard({ clientId }) {
+  const [data, setData] = useState(null)
+  const [oculto, setOculto] = useState(false)
+  const [grupos, setGrupos] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState(null)
+  const [error, setError] = useState(null)
+
+  const load = () => whatsappAvisosApi.estado(clientId)
+    .then(d => { setData(d); setError(null) })
+    .catch(err => {
+      if (err.status === 403) { setOculto(true); return }
+      setError(err.message)
+      setData(d => d || { failed: true })
+    })
+  useEffect(() => { load() }, [clientId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const srv = data?.servicio || {}
+  const conectado = Boolean(srv.conectado)
+  const caido = Boolean(srv.caido)
+
+  // Mientras espera el escaneo, cada 5 s (el QR cambia y hay que ver cuándo
+  // se conecta); conectado, cada 30 s para el último aviso. Con la pestaña
+  // del navegador en segundo plano, nada.
+  const listo = Boolean(data && !data.failed)
+  useEffect(() => {
+    if (!listo || oculto) return undefined
+    const cada = conectado ? 30_000 : 5_000
+    const id = setInterval(() => { if (!document.hidden) load() }, cada)
+    return () => clearInterval(id)
+  }, [listo, conectado, oculto, clientId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Los grupos, al conectar (y otra vez si se pide).
+  const cargarGrupos = () => whatsappAvisosApi.grupos(clientId)
+    .then(r => setGrupos(r.grupos || []))
+    .catch(err => { setGrupos([]); setError(err.message) })
+  useEffect(() => { if (conectado) cargarGrupos() }, [conectado, clientId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function guardar(cambios, aviso) {
+    setBusy(true); setError(null); setMsg(null)
+    try {
+      const d = await whatsappAvisosApi.guardar(clientId, cambios)
+      setData(d)
+      if (aviso) setMsg(aviso)
+    } catch (err) { setError(err.message) }
+    setBusy(false)
+  }
+
+  async function prueba() {
+    setBusy(true); setError(null); setMsg(null)
+    try {
+      const r = await whatsappAvisosApi.prueba(clientId, data.config.grupo?.id)
+      setMsg(`Mensaje de prueba enviado a «${r.grupo?.nombre || data.config.grupo?.nombre}».`)
+    } catch (err) { setError(err.message) }
+    setBusy(false)
+  }
+
+  async function desconectar() {
+    if (!confirm('¿Desconectar este WhatsApp de HELM? Se apagan los avisos y habrá que volver a escanear el QR para encenderlos.')) return
+    setBusy(true); setError(null); setMsg(null)
+    try {
+      const d = await whatsappAvisosApi.desconectar(clientId)
+      setData(d); setGrupos(null)
+      setMsg('WhatsApp desconectado. Los avisos están apagados.')
+    } catch (err) { setError(err.message) }
+    setBusy(false)
+  }
+
+  if (oculto) return null
+  const titulo = 'Avisos de leads por WhatsApp'
+  if (!data) return <Panel title={titulo}><div className="helm-empty">Cargando…</div></Panel>
+  if (data.failed) {
+    return (
+      <Panel title={titulo} action={<Badge tone="red">Sin conexión</Badge>}>
+        <div className="helm-settings-body"><div className="helm-formerror">{error}</div></div>
+      </Panel>
+    )
+  }
+
+  const { config, perfiles = [] } = data
+  const excluidos = config.excluidos || []
+  const alternarPerfil = (p) => {
+    const nuevos = p.incluido ? [...excluidos, p.slug] : excluidos.filter(s => s !== p.slug)
+    guardar({ excluidos: nuevos }, p.incluido ? `${p.nombre} ya no avisa.` : `${p.nombre} vuelve a avisar.`)
+  }
+  const ultimo = srv.ultimoAviso
+  const badge = caido ? <Badge tone="red">Servicio parado</Badge>
+    : conectado ? <Badge tone="green">Conectado</Badge>
+    : srv.sesion ? <Badge tone="amber">Reconectando</Badge>
+    : <Badge tone="amber">Sin conectar</Badge>
+
+  return (
+    <Panel title={titulo} action={badge}>
+      <div className="helm-settings-body">
+        <p className="helm-settings-lead">
+          Cada vez que entra un lead nuevo en el CRM de cualquier perfil de Silvestre AI, llega un mensaje al grupo de
+          WhatsApp que elijas: nombre, teléfono, email, de dónde viene y la hora.
+        </p>
+
+        {caido ? (
+          <div className="helm-settings-warn">
+            <AlertTriangle size={15} />
+            {srv.error || 'El servicio de WhatsApp no está en marcha en el servidor.'} Mientras siga parado no salen avisos.
+          </div>
+        ) : conectado ? (
+          <div className="helm-settings-row">
+            <div>
+              <b><MessageCircle size={14} /> Conectado como {formatoNumero(srv.numero) || 'WhatsApp'}</b>
+              <small>{srv.nombre ? `${srv.nombre} · ` : ''}vinculado como dispositivo en tu móvil</small>
+            </div>
+            <div className="helm-settings-actions">
+              <button className="helm-btn" onClick={load} disabled={busy} title="Actualizar"><RefreshCw size={15} /></button>
+              <button className="helm-btn" onClick={desconectar} disabled={busy}><Unlink size={15} /> Desconectar</button>
+            </div>
+          </div>
+        ) : srv.sesion ? (
+          <div className="helm-settings-row">
+            <div>
+              <b><MessageCircle size={14} /> Reconectando con WhatsApp…</b>
+              <small>La sesión sigue vinculada; en cuanto vuelva la conexión salen los avisos pendientes.</small>
+            </div>
+            <div className="helm-settings-actions">
+              <button className="helm-btn" onClick={load} disabled={busy} title="Actualizar"><RefreshCw size={15} /></button>
+              <button className="helm-btn" onClick={desconectar} disabled={busy}><Unlink size={15} /> Desconectar</button>
+            </div>
+          </div>
+        ) : (
+          <div className="helm-settings-block">
+            <label>Conectar WhatsApp</label>
+            <p>
+              En el móvil abre WhatsApp → <b>Ajustes</b> → <b>Dispositivos vinculados</b> → <b>Vincular un dispositivo</b> y
+              escanea este código. Se renueva solo cada pocos segundos.
+            </p>
+            {srv.qr
+              ? <img src={srv.qr} alt="Código QR para vincular WhatsApp" width={240} height={240}
+                  style={{ display: 'block', background: '#fff', padding: 8, borderRadius: 8 }} />
+              : <div className="helm-empty">Preparando el código…</div>}
+          </div>
+        )}
+
+        {srv.error && !caido && (
+          <div className="helm-settings-warn"><AlertTriangle size={15} /> {srv.error}</div>
+        )}
+        {!conectado && srv.pendientes > 0 && (
+          <div className="helm-settings-warn">
+            <AlertTriangle size={15} />
+            Hay {srv.pendientes} lead{srv.pendientes === 1 ? '' : 's'} esperando a que WhatsApp vuelva a conectarse.
+          </div>
+        )}
+
+        <div className="helm-settings-block">
+          <label>Grupo de los avisos</label>
+          {conectado ? (
+            <div className="helm-settings-actions" style={{ flexWrap: 'wrap' }}>
+              <Select
+                value={config.grupo?.id || ''}
+                disabled={busy || grupos === null}
+                onChange={e => e.target.value && guardar({ grupo: { id: e.target.value } }, 'Grupo guardado.')}
+                style={{ minWidth: 240, flex: 1 }}
+              >
+                <option value="">{grupos === null ? 'Cargando grupos…' : grupos.length ? 'Elige un grupo' : 'Este WhatsApp no está en ningún grupo'}</option>
+                {config.grupo && !(grupos || []).some(g => g.id === config.grupo.id) && (
+                  <option value={config.grupo.id}>{config.grupo.nombre || 'Grupo guardado'}</option>
+                )}
+                {(grupos || []).map(g => (
+                  <option key={g.id} value={g.id}>{g.nombre} · {g.participantes} personas</option>
+                ))}
+              </Select>
+              <button className="helm-btn" onClick={cargarGrupos} disabled={busy} title="Volver a cargar los grupos"><RefreshCw size={15} /></button>
+              <button className="helm-btn" onClick={prueba} disabled={busy || !config.grupo}><Send size={15} /> Enviar prueba</button>
+            </div>
+          ) : (
+            <p>{config.grupo ? `«${config.grupo.nombre}». ` : ''}Conecta WhatsApp para elegir el grupo.</p>
+          )}
+        </div>
+
+        <div className="helm-settings-block">
+          <div className="helm-toggle">
+            <div>
+              <label>Avisos activos</label>
+              <p style={{ margin: 0 }}>
+                {config.activo
+                  ? 'Encendido: cada lead nuevo sale al grupo.'
+                  : 'Apagado: no se manda nada (y los leads de mientras tanto no saldrán de golpe al encenderlo).'}
+              </p>
+            </div>
+            <div
+              className={'helm-switch' + (config.activo ? ' on' : '')}
+              onClick={() => { if (!busy && (config.activo || config.grupo)) guardar({ activo: !config.activo }, config.activo ? 'Avisos apagados.' : 'Avisos encendidos.') }}
+              role="switch" aria-checked={config.activo} aria-label="Avisos activos"
+              aria-disabled={busy || (!config.activo && !config.grupo)}
+              title={!config.activo && !config.grupo ? 'Elige un grupo primero' : undefined}
+              style={!config.activo && !config.grupo ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+            />
+          </div>
+        </div>
+
+        <div className="helm-settings-block">
+          <label>Perfiles que avisan</label>
+          <p>Los perfiles nuevos de la agencia entran solos. Apaga los que no quieras en el grupo.</p>
+          <div className="helm-settings-list">
+            {perfiles.map(p => (
+              <div key={p.slug} className="helm-settings-row">
+                <div>
+                  <b>{p.nombre}</b>
+                  <small>{!p.activo ? 'perfil inactivo: no avisa' : p.incluido ? 'avisa' : 'excluido'}</small>
+                </div>
+                {p.activo && (
+                  <div
+                    className={'helm-switch' + (p.incluido ? ' on' : '')}
+                    onClick={() => { if (!busy) alternarPerfil(p) }}
+                    role="switch" aria-checked={p.incluido} aria-label={`Avisos de ${p.nombre}`}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <small className="helm-settings-note">
+          {ultimo
+            ? `Último aviso: ${new Date(ultimo.at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}${ultimo.perfil ? ` · ${ultimo.perfil}` : ''}${ultimo.nombre ? ` · ${ultimo.nombre}` : ''}${ultimo.grupo ? ` → ${ultimo.grupo}` : ''}.`
+            : 'Todavía no se ha enviado ningún aviso.'}
+          {' '}Si entran más de 10 leads de golpe (una importación), llega un solo resumen en vez de uno por lead.
+        </small>
 
         {msg && <div className="helm-settings-ok">{msg}</div>}
         {error && <div className="helm-formerror">{error}</div>}
@@ -1359,9 +1626,32 @@ function IaCard({ clientId }) {
     )
   }
 
-  const enClaude = status.proveedor === 'claude'
   const modelos = status.modelos || []
   const etiqueta = modelos.find(m => m.id === status.model)?.label || status.model
+
+  // La agencia de la casa (Silvestre AI) no pone clave: toda su IA va con la
+  // clave genérica de HELM, que paga la plataforma (api/ia.js → iaDeLaCasa).
+  if (status.casa) {
+    return (
+      <Panel
+        title="IA"
+        action={health ? <Badge tone={health.ok ? 'green' : 'red'}>{health.ok ? 'Operativa' : 'No disponible'}</Badge> : <Badge>Comprobando…</Badge>}
+      >
+        <div className="helm-settings-body">
+          <div className="helm-settings-row">
+            <div>
+              <b>{status.casaEnClaude ? <Sparkles size={14} /> : <Cpu size={14} />} {etiqueta}</b>
+              <small>{status.casaEnClaude
+                ? 'Claude, incluido con HELM · no hace falta poner ninguna clave'
+                : 'La clave de HELM no funciona ahora mismo: este perfil sigue con el modelo local hasta que la plataforma la cambie'}</small>
+            </div>
+          </div>
+        </div>
+      </Panel>
+    )
+  }
+
+  const enClaude = status.proveedor === 'claude'
 
   return (
     <Panel
@@ -1672,10 +1962,14 @@ export default function Ajustes({ clientId, client, onClientUpdate }) {
       <Tabs tabs={AJUSTES_TABS} value={tab} onChange={setTab} />
       {tab === 'integraciones' ? (
         <div className="helm-grid" style={{ gap: 20 }}>
+          {esSuperadmin() && <ConectorClaudeCard clientId={clientId} nombre={client?.name} />}
           <GoogleCard clientId={clientId} />
           <InstagramCard clientId={clientId} />
           <CalendlyCard clientId={clientId} />
+          <FathomCard clientId={clientId} />
           <TelegramCard clientId={clientId} />
+          {/* Solo en el perfil de la casa y para superadmins; el servidor decide (403 = no se pinta). */}
+          {client?.slug === 'silvestre' && esSuperadmin() && <WhatsappAvisosCard clientId={clientId} />}
           <DriveCard clientId={clientId} />
           <StripeCard clientId={clientId} />
           <WooCard clientId={clientId} />
@@ -1686,7 +1980,6 @@ export default function Ajustes({ clientId, client, onClientUpdate }) {
         : (
           <div className="helm-grid" style={{ gap: 20 }}>
             <IaCard clientId={clientId} />
-            {esSuperadmin() && <ConectorClaudeCard clientId={clientId} nombre={client?.name} />}
           </div>
         )}
     </div>

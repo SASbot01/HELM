@@ -17,7 +17,8 @@
 // Para cambiar de modelo local: `ollama pull <modelo>` y ajustar HELM_LLM_MODEL.
 import { supabase } from '../lib/supabase.js'
 import { claudeTurno, getIaConfig, verificarClave, MODELO_POR_DEFECTO, MODELOS_CLAUDE } from './anthropic.js'
-import { pagaConCreditos, claveHelm } from './creditos.js'
+import { pagaConCreditos, iaDeLaCasa, claveHelm } from './creditos.js'
+import { blindarEntrada } from './blindaje.js'
 
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://127.0.0.1:11434'
 const MODEL = process.env.HELM_LLM_MODEL || 'qwen2.5:14b-instruct'
@@ -48,6 +49,23 @@ export function olvidarProveedor(clientId) {
   else cache.clear()
 }
 
+// ¿Funciona la clave genérica de HELM? La agencia de la casa solo pasa a Claude
+// con ella si vale: con una clave revocada se queda en el modelo local en vez de
+// fallar en cada respuesta. Se mira (gratis, models.retrieve) cada 10 minutos.
+let claveViva = { ok: false, exp: 0, clave: '' }
+async function claveHelmViva() {
+  const clave = claveHelm()
+  if (!clave) return false
+  if (claveViva.clave === clave && claveViva.exp > Date.now()) return claveViva.ok
+  let ok = false
+  try { await verificarClave(clave); ok = true } catch (e) {
+    ok = e?.statusCode !== 401 && e?.statusCode !== 403   // un corte de red no es una clave mala
+    if (!ok) console.warn('[llm] la clave de HELM no vale: la agencia de la casa sigue con el modelo local')
+  }
+  claveViva = { ok, exp: Date.now() + 10 * 60_000, clave }
+  return ok
+}
+
 /**
  * @returns {Promise<{tipo: 'claude'|'local', apiKey?: string, model: string}>}
  */
@@ -64,6 +82,9 @@ export async function proveedorDe(clientId) {
     const cfg = row?.config || {}
     if (row?.enabled && cfg.apiKey) {
       valor = { tipo: 'claude', apiKey: cfg.apiKey, model: cfg.model || MODELO_POR_DEFECTO }
+    } else if (await iaDeLaCasa(clientId) && await claveHelmViva()) {
+      // La agencia de la casa (sin_cobro): la clave genérica de HELM, sin cobro.
+      valor = { tipo: 'claude', apiKey: claveHelm(), model: cfg.model || MODELO_POR_DEFECTO }
     } else if (await pagaConCreditos(clientId)) {
       // Sin clave propia, el perfil de una agencia que paga con créditos usa
       // la clave de HELM, y cada respuesta se le descuenta (./creditos.js).
@@ -134,9 +155,13 @@ async function ollamaHealth() {
  * @returns {Promise<string>} texto de la respuesta
  */
 export async function llmChat(opts) {
+  // Lo de fuera (DMs, comentarios, webs…) llega sin caracteres invisibles: ./blindaje.js
+  opts = { ...opts, messages: await blindarEntrada(opts.messages, { clientId: opts.clientId, origen: 'llmChat' }) }
   const prov = await proveedorDe(opts.clientId)
   if (prov.tipo === 'claude') {
-    const { content } = await claudeTurno({ ...opts, apiKey: prov.apiKey, model: prov.model })
+    // `opts.modelo`: quien llama puede pedir uno más barato para tareas cortas.
+    const model = opts.modelo && MODELOS_CLAUDE.some(m => m.id === opts.modelo) ? opts.modelo : prov.model
+    const { content } = await claudeTurno({ ...opts, apiKey: prov.apiKey, model })
     if (!content) {
       const e = new Error('Claude ha devuelto una respuesta vacía.')
       e.statusCode = 502
@@ -167,6 +192,8 @@ export async function llmChat(opts) {
  * @returns {Promise<{content: string, toolCalls: Array<{name: string, args: object}>}>}
  */
 export async function llmChatConHerramientas(opts) {
+  // También los resultados de herramientas que vuelven en el bucle: ./blindaje.js
+  opts = { ...opts, messages: await blindarEntrada(opts.messages, { clientId: opts.clientId, origen: 'llmChatConHerramientas' }) }
   const prov = await proveedorDe(opts.clientId)
   if (prov.tipo === 'claude') {
     return claudeTurno({ ...opts, apiKey: prov.apiKey, model: prov.model })
@@ -184,13 +211,15 @@ export async function llmChatConHerramientas(opts) {
   return { content: (msg?.content || '').trim(), toolCalls }
 }
 
-async function ollamaChat({ system, messages, temperature = 0.75, maxTokens = 2048, tools }) {
+// `timeoutMs`: quien trabaja en segundo plano (el análisis de llamadas de
+// Fathom, que nadie espera en pantalla) puede pedir más que el tope del túnel.
+async function ollamaChat({ system, messages, temperature = 0.75, maxTokens = 2048, tools, timeoutMs = TIMEOUT_MS }) {
   let res
   try {
     res = await fetch(`${OLLAMA_URL}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
       body: JSON.stringify({
         model: MODEL,
         // En streaming aunque aquí no se use trozo a trozo: sin él, Ollama no

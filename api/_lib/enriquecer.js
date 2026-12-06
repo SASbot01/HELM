@@ -28,7 +28,7 @@
 
 import { fetchPublico } from './web.js'
 
-export const UA = 'HELM-Prospeccion/1.0 (+https://helm.s4sf.net; contacto: el perfil que hace la búsqueda)'
+export const UA = 'HELM-Prospeccion/1.0 (+https://helmm.app; contacto: el perfil que hace la búsqueda)'
 
 // Una web de empresa no ocupa esto. El tope está para no tragarse un PDF de
 // 40 MB colgado en la home ni una página que devuelve datos sin fin.

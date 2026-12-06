@@ -283,7 +283,7 @@ export default async function handler(req, res) {
     if (accion === 'comprar') {
       const pack = PACKS.find(p => p.id === req.body?.pack)
       if (!pack) throw falla('Ese pack no existe')
-      const base = process.env.HELM_PUBLIC_URL || 'https://helm.s4sf.net'
+      const base = process.env.HELM_PUBLIC_URL || 'https://helmm.app'
       const s = await stripe('/checkout/sessions', {
         method: 'POST',
         form: {

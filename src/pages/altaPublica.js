@@ -1,4 +1,4 @@
-// HELM — el alta pública sin enlace (helm.s4sf.net/alta): lo que no es pintar.
+// HELM — el alta pública sin enlace (helmm.app/alta): lo que no es pintar.
 //
 // Quien llega a /alta todavía no tiene perfil ni enlace de su agencia. Primero
 // deja sus datos (nombre, email y WhatsApp); el servidor le abre un alta y le

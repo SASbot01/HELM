@@ -45,6 +45,7 @@ import { claveHelm } from './_lib/creditos.js'
 import { alcanceDesdeContexto } from './mcp/[token].js'
 import { herramientasBot, sistemaBot, resolverPerfil, perfilesDeAgencia, esAccionVacia, NO_SE_PUEDE } from './_lib/bot-herramientas.js'
 import { tapaSecretos } from './_lib/bot/comun.js'
+import { audioDe, transcribirVoz } from './_lib/telegram-voz.js'
 import { turnoAgente, cierraPendientes, RECHAZADA } from './_lib/claude-agente.js'
 import { decidir as decidirPropuesta } from './_lib/propuestas.js'
 import {
@@ -679,8 +680,26 @@ async function vincular(token, msg, codigoEscrito) {
 
 async function atenderVinculado({ token, msg, vinculo, quien }) {
   const chatId = msg.chat.id
-  if (!msg.text) return enviarMensaje(token, chatId, 'Por ahora solo entiendo texto. Escríbeme lo que necesitas.')
-  const texto = normalizarTexto(msg.text)
+  // Una nota de voz se transcribe y sigue como si se hubiera escrito (nunca como comando).
+  let entrada = msg.text
+  const audio = !entrada && audioDe(msg)
+  if (audio) {
+    if (ocupado(chatId)) return enviarMensaje(token, chatId, OCUPADO)
+    ocupar(chatId)
+    try {
+      entrada = await conEscribiendo(token, chatId, () => transcribirVoz(token, audio))
+    } catch (err) {
+      console.warn('[telegram-agencia] voz', err?.message || err)
+      return enviarMensaje(token, chatId, err?.paraPersona ? err.message : 'No he podido escuchar la nota de voz. Prueba otra vez o escríbemelo.')
+    } finally {
+      soltar(chatId)
+    }
+    if (!entrada) return enviarMensaje(token, chatId, 'No he entendido nada en la nota de voz. ¿Me la repites o me lo escribes?')
+    await enviarMensaje(token, chatId, `🎤 He entendido: «${entrada}»`)
+    entrada = entrada.replace(/^\/+/, '')
+  }
+  if (!entrada) return enviarMensaje(token, chatId, 'Por ahora entiendo texto y notas de voz. Escríbeme o mándame un audio con lo que necesitas.')
+  const texto = normalizarTexto(entrada)
 
   if (/^\/(vincular|start\s+\S)/.test(texto)) {
     const cuenta = quien.superadmin.email ? ` (${quien.superadmin.email})` : ''
@@ -733,7 +752,7 @@ async function atenderVinculado({ token, msg, vinculo, quien }) {
   const gen = generacion(chatId)
   ocupar(chatId)
   try {
-    await conversar({ token, chatId, texto: msg.text.trim(), quien, gen })
+    await conversar({ token, chatId, texto: entrada.trim(), quien, gen })
   } catch (err) {
     console.warn('[telegram-agencia] turno', err?.statusCode || '', err?.message || err)
     await enviarMensaje(token, chatId, mensajeDeError(err)).catch(() => null)

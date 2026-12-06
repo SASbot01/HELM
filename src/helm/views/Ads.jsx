@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Plus, Play, Pause, RotateCcw, Trash2, Check, AlertTriangle, X, Copy } from 'lucide-react'
 import { adsApi } from '../lib'
 import './ads.css'
+import { AdsConPestanas } from './AdsLibrary.jsx'
 
 const ESTADO = {
   borrador: { label: 'Borrador', c: '#8d8d95' },
@@ -23,7 +24,13 @@ const VEREDICTO = {
 const PLATAFORMAS = ['Meta', 'Instagram', 'TikTok', 'YouTube', 'Google']
 const eur = (n) => (Number(n) || 0).toLocaleString('es-ES') + ' €'
 
-export default function Ads({ clientId }) {
+// Ads tiene dos pestañas (Alex, 21-nov-2026): «Métricas de ads» (Meta Ads y
+// este test de 5 días) y «Estudio de Ads Library». Ver AdsLibrary.jsx.
+export default function Ads({ clientId, client }) {
+  return <AdsConPestanas clientId={clientId} client={client} TestsUtm={TestsUtm} />
+}
+
+function TestsUtm({ clientId }) {
   const [ads, setAds] = useState(null)
   const [error, setError] = useState('')
   const [creando, setCreando] = useState(false)

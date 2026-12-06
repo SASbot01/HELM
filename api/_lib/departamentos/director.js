@@ -13,6 +13,16 @@
 //   ✅ HECHO ayer    ventas cobradas, piezas publicadas, propuestas aplicadas
 //   🟡 ESPERA TU APROBACIÓN  las propuestas pendientes de este perfil, por agente
 //
+// Y uno más, solo en el perfil que lo pide con el ajuste del director
+// helm_agente_ajustes.config.latido = true (hoy, el de Silvestre AI):
+//   🫀 AGENTES       lo que dice el Latido (I2) de las unidades del ejército de
+//                    agentes de la plataforma. Las que no van bien salen arriba
+//                    del todo, una línea cada una; si van todas bien, una línea
+//                    al final. Si el Latido no ha mirado en LATIDO_VIEJO_MS, se dice.
+// El Latido no es de este repo: corre en el minipc (~/helm-ops/latido; la
+// fuente, en ~/code/helm-latido del Mac) y cada 10 minutos deja su veredicto
+// en helm_latido_unidades.
+//
 // Un bloque sin datos no sale. Si no hay nada que contar, no se manda nada.
 // El texto se arma con `parteDelDia(datos)`, que es pura (no toca la base) y se
 // puede probar sola; `corre` solo agrega los datos y la llama.
@@ -35,6 +45,70 @@ const numero = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 })
 const eur = (n) => `${numero.format(Math.round(Number(n) || 0))} €`
 const plural = (n, uno, varios) => (n === 1 ? uno : (varios || `${uno}s`))
 
+// ── El Latido ───────────────────────────────────────────────────────────────
+// Corre cada 10 minutos: un veredicto más viejo que esto es que ya no mira.
+export const LATIDO_VIEJO_MS = 25 * 60_000
+// Lo que sale en el parte, de peor a menos malo («bien» y «trabajando», no).
+const ORDEN_LATIDO = { falla: 0, aviso: 1, sin_senal: 2 }
+const SIN_TEXTO_LATIDO = { falla: 'falla', aviso: 'tiene un aviso', sin_senal: 'sin señal' }
+const MAX_UNIDADES_LATIDO = 8
+const MAX_TEXTO_LATIDO = 180
+const fmtHora = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const fmtDiaMes = new Intl.DateTimeFormat('es-ES', { timeZone: 'Europe/Madrid', day: 'numeric', month: 'numeric' })
+const corta = (t, max) => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t)
+// «las 05:40» si fue el día del parte; si no, «el 3/12 a las 23:50».
+const cuandoFue = (iso, dia) => {
+  const d = new Date(iso)
+  return diaMadrid(d) === dia ? `las ${fmtHora.format(d)}` : `el ${fmtDiaMes.format(d)} a las ${fmtHora.format(d)}`
+}
+
+/**
+ * Del veredicto de las unidades (filas de helm_latido_unidades) a lo que cuenta
+ * el parte. Pura. `filas` que no es una lista = no se pudo leer.
+ * → { mudo: true, desde, ilegible }: no hay un veredicto reciente;
+ *   { mudo: false, total, mal: [{ unidad, nombre, estado, texto }] }: lo hay,
+ *   y `mal` son las unidades que no van bien, de peor a menos malo.
+ */
+export function resumenLatido(filas, ahora = new Date()) {
+  if (!Array.isArray(filas)) return { mudo: true, desde: null, ilegible: true }
+  const lista = filas.filter((f) => f && f.unidad)
+  const mirado = Math.max(0, ...lista.map((f) => Date.parse(f.mirado) || 0))
+  if (!mirado) return { mudo: true, desde: null }
+  if (new Date(ahora).getTime() - mirado > LATIDO_VIEJO_MS) return { mudo: true, desde: new Date(mirado).toISOString() }
+  const mal = lista
+    .filter((f) => Object.hasOwn(ORDEN_LATIDO, f.estado))
+    .sort((a, b) => ORDEN_LATIDO[a.estado] - ORDEN_LATIDO[b.estado] || String(a.unidad).localeCompare(String(b.unidad)))
+    .map((f) => ({
+      unidad: String(f.unidad),
+      nombre: f.detalle?.nombre ? String(f.detalle.nombre) : '',
+      estado: f.estado,
+      texto: String(f.texto || '').trim(),
+    }))
+  return { mudo: false, total: lista.length, mal }
+}
+
+// El bloque de los agentes: [titulo, lineas, arriba]. null si no hay Latido.
+function bloqueLatido(lat, dia) {
+  if (!lat) return null
+  if (lat.mudo) {
+    const que = lat.ilegible ? 'no puedo leer el Latido'
+      : lat.desde ? `el Latido no mira desde ${cuandoFue(lat.desde, dia)}`
+      : 'el Latido aún no ha mirado'
+    return [`🫀 Agentes: ${que}, así que no sé cómo van`, [], true]
+  }
+  const mal = lat.mal || []
+  if (!mal.length) {
+    if (!lat.total) return null
+    return [`🫀 Agentes: ${lat.total === 1 ? 'el único va bien' : `los ${lat.total} van bien`}`, [], false]
+  }
+  const lineas = mal.slice(0, MAX_UNIDADES_LATIDO).map((u) => {
+    const quien = u.nombre ? `${u.nombre} (${u.unidad})` : u.unidad
+    return `${quien}: ${corta(u.texto || SIN_TEXTO_LATIDO[u.estado] || u.estado, MAX_TEXTO_LATIDO)}`
+  })
+  if (mal.length > MAX_UNIDADES_LATIDO) lineas.push(`y ${mal.length - MAX_UNIDADES_LATIDO} más`)
+  return [`🫀 Agentes: ${mal.length} de ${lat.total} ${plural(mal.length, 'no va bien', 'no van bien')}`, lineas, true]
+}
+
 /**
  * Arma el texto del parte a partir de los datos ya agregados. Pura: ni base ni
  * red. Un bloque sin ningún dato no aparece; sin ningún bloque, devuelve ''.
@@ -46,6 +120,7 @@ const plural = (n, uno, varios) => (n === 1 ? uno : (varios || `${uno}s`))
  *   atascado: { leads, piezas, propuestas },
  *   hecho:    { ventas: { n, importe }, piezas, propuestas },
  *   aprobacion: { total, porAgente: [{ agente, n }] },
+ *   latido:   resumenLatido(...) o null (el perfil no lleva el Latido),
  * }
  */
 export function parteDelDia(datos = {}) {
@@ -80,6 +155,13 @@ export function parteDelDia(datos = {}) {
     bloques.push([`🟡 Espera tu aprobación: ${d.aprobacion.total}`, detalle ? [detalle] : []])
   }
 
+  const agentes = bloqueLatido(d.latido, d.fecha)
+  if (agentes) {
+    const [titulo, lineas, arriba] = agentes
+    if (arriba) bloques.unshift([titulo, lineas])
+    else bloques.push([titulo, lineas])
+  }
+
   if (!bloques.length) return ''
   const cabecera = `☀️ Parte del día · ${d.perfil || ''} · ${d.fecha || ''}`.replace(/ · $/, '').trim()
   const cuerpo = bloques.flatMap(([titulo, lineas]) => [titulo, ...lineas.map((l) => `• ${l}`), ''])
@@ -90,7 +172,7 @@ export default {
   key: 'director',
   departamento: 'operaciones',
   async corre(ctx) {
-    const { supabase, clientId, perfil, hoy: hoyDate = new Date(), avisar, log } = ctx
+    const { supabase, clientId, perfil, hoy: hoyDate = new Date(), avisar, log, config } = ctx
     const hoy = diaMadrid(hoyDate)
     const ayer = masDias(hoy, -1)
     const manana = masDias(hoy, 1)
@@ -122,9 +204,25 @@ export default {
       }
     }
 
+    // El Latido, solo si este perfil lo pide (ver arriba). Aquí un fallo no
+    // deja el bloque vacío: el parte dice que no ha podido leerlo.
+    const conLatido = config?.latido === true
+    const leeLatido = async () => {
+      try {
+        const { data, error } = await supabase.from('helm_latido_unidades')
+          .select('unidad, estado, texto, detalle, mirado').order('unidad').limit(100)
+        if (error) throw error
+        return data || []
+      } catch (e) {
+        log?.('lectura del Latido falló:', e?.message || e)
+        return null
+      }
+    }
+
     const [
       ventasFrac, llamadas, leadsAyer, tareas, leadsParados, piezasParadas,
       propCaducadas, ventasAyer, piezasAyer, propAplicadas, propPendientes,
+      latidoFilas,
     ] = await Promise.all([
       selTodas(() => supabase.from('sales')
         .select('id, date, plan_start, revenue, cash_collected, status, installments_total, installments_paid, installment_amount')
@@ -149,6 +247,7 @@ export default {
         .eq('client_id', clientId).eq('estado', 'aplicada').gte('decidida_en', ayer).lt('decidida_en', hoy).limit(500)),
       sel(() => supabase.from('helm_propuestas').select('agente')
         .eq('client_id', clientId).eq('estado', 'pendiente').gt('caduca', ahoraISO).limit(500)),
+      conLatido ? leeLatido() : null,
     ])
 
     // Cobros de planes fraccionados: la cuota que toca hoy entra, las de los
@@ -201,6 +300,7 @@ export default {
         propuestas: propAplicadas.length,
       },
       aprobacion: { total: propPendientes.length, porAgente: aprobLista },
+      latido: conLatido ? resumenLatido(latidoFilas, hoyDate) : null,
     }
 
     const texto = parteDelDia(datos)

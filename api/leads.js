@@ -7,6 +7,8 @@
 //   POST ?action=puerta        primer paso del diagnóstico / formulario de valor
 //   POST ?action=completar     último paso del diagnóstico / formulario de valor
 //   POST ?action=nota          una línea fija en la ficha («entró en el Discord»…)
+//   POST ?action=alumno        la iniciación de un alumno (desde academy.helmm.app,
+//                              con la clave compartida con la academia)
 //
 // Antes estas páginas escribían en el CRM directamente con la clave pública de
 // Supabase, y eso obligaba a dejar las tablas abiertas a cualquiera que la
@@ -28,10 +30,12 @@
 //     Como va firmada, no se puede cambiar por la de otro: nadie escribe en
 //     una ficha ajena probando ids.
 //   · Límite por IP.
+import crypto from 'node:crypto'
 import { supabase } from './lib/supabase.js'
 import { applyCors, rateLimit, getClientIp, signJwt, verifyJwt } from './_lib/auth.js'
 import { comunidadPorClave } from './_lib/comunidades.js'
 import { notificar } from './_lib/notificar.js'
+import { CONTACTO, guiaDe, tituloGuia } from '../src/pages/helmAcademy/entrega.js'
 
 // El perfil de todas las landings propias (silvestre). Si mañana hay otra
 // landing de otro perfil, se añade a mano: que el slug venga del navegador
@@ -46,6 +50,13 @@ const PIPELINE_SCHOOL = 'School'
 const ETAPA_PIDIO_ACCESO = 'pidio_acceso'
 const ETAPA_ACCESO_DADO = 'acceso_dado'
 const ETAPA_ENTRADA = 'lead_nuevo'
+
+// Lo que vale de entrada, en euros, cada lead nuevo de HELM Academy: el «Valor
+// potencial (€)» de su ficha (crm_contacts.deal_value), que el tablero suma por
+// columna. La cifra la fijó Alex (29-nov-2026) y se cambia aquí, en este único
+// sitio. Solo se pone al crear el contacto: a quien ya estaba no se le toca el
+// valor que tenga, porque el equipo puede haberlo cambiado a mano.
+const VALOR_LEAD_SCHOOL = 1500
 
 // Las líneas que el navegador puede pedir que se añadan a la ficha. Son fijas:
 // si el texto viniera libre, cualquiera con su ficha podría escribir lo que
@@ -74,17 +85,6 @@ const DOS_PASOS = {
     form: /^valor-[a-z0-9_]{1,30}$/,
     por: 'Formulario de valor · Silvestre IA',
     estados: ['lead', 'contactado'],
-  },
-  // Lead magnet "Chuleta de parámetros" de Detrás de Cámara (/pdf). Mismo
-  // formulario que el de valor, pero el lead va al perfil detras-de-camra, al
-  // embudo "Lead magnet" (los demás usan el perfil por defecto, silvestre).
-  detrascamara: {
-    clave: 'chuleta_pdf',
-    form: /^pdf-[a-z0-9_]{1,30}$/,
-    por: 'Chuleta de parámetros · Detrás de Cámara',
-    estados: ['lead', 'contactado'],
-    perfil: 'detras-de-camra',
-    pipeline: 'Lead magnet',
   },
 }
 
@@ -415,30 +415,90 @@ async function miembro(b, { ip } = {}) {
   return { id: await ficha(clientId, await crear(fila)) }
 }
 
-// ── HELM Academy (Skool): el formulario de entrada ──────────────────────────
-// Antes de ir al Skool, la gente pasa por un formulario (nombre, correo, a qué
-// se dedica, edad, dónde vive, teléfono). Se guarda en el CRM de silvestre, en
-// el embudo «School», y después el navegador redirige al Skool. Así Alex sabe
-// quién se ha apuntado y puede cruzarlo con las solicitudes de /accesos.
+// ── HELM Academy: las altas del quiz de la academia ─────────────────────────
+// La gente llega de un vídeo de YouTube a la landing (/helm-academy) y de ahí al
+// quiz de la academia (academy.helmm.app), donde deja sus datos: nombre, correo,
+// teléfono, edad, dónde vive, a qué se dedica y las preguntas de cualificación.
+// La academia crea su cuenta gratis y manda el alta aquí desde su servidor, con
+// los mismos campos que tenía el formulario de la landing y, si los hay, la guía
+// por la que entró (`guia`) y la campaña de la que vino (`origen`). Se guarda en
+// el CRM de silvestre, en el embudo «School».
+//
+// Sigue siendo una acción pública, como cuando la llamaba el navegador: sin
+// clave, con la trampa y con sus topes.
+//
+// A la persona se le dice (en la landing, en el quiz y en su «Tu plan») que
+// alguien del equipo le escribe en menos de 24 horas. Esa promesa hay que
+// cumplirla, así que aquí queda para el equipo: en la ficha, hasta cuándo hay
+// que escribirle (custom_fields.school.contactar_antes y una línea en las
+// notas), y un aviso (campana + Telegram) con lo que contó.
+
+// Para qué se le escribe, dicho de él para el equipo: «para ayudarte…» → «para ayudarle…».
+const PARA_EL = CONTACTO.para.replace('ayudarte', 'ayudarle')
+const LINEA_PROMESA = `HELM Academy · se le dijo que le escribimos en menos de ${CONTACTO.plazo} ${PARA_EL}`
+
+// «viernes, 27 nov, 14:30», en hora de Madrid, que es donde está el equipo.
+const cuandoMadrid = (iso) => new Intl.DateTimeFormat('es-ES', {
+  timeZone: 'Europe/Madrid', weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+}).format(new Date(iso))
+
+async function avisaContacto(clientId, { nombre, correo, extra }) {
+  await notificar(supabase, clientId, {
+    tipo: 'lead', nivel: 'info',
+    titulo: `HELM Academy: escribe a ${nombre} antes de ${CONTACTO.horas} h`,
+    cuerpo: [
+      `${nombre}${extra.empresa ? ` (${extra.empresa})` : ''} · ${extra.telefono || 'sin teléfono'} · ${correo}`,
+      `Quiere: ${extra.quiero || '—'} · meta: ${extra.ingreso || '—'} · IA: ${extra.usa_ia || '—'}`,
+      extra.guia && `Entró por la guía: ${tituloGuia(extra.guia) || extra.guia}`,
+      `Se le ha dicho que le escribimos por ${CONTACTO.canal} ${PARA_EL}. Límite: ${cuandoMadrid(extra.contactar_antes)}.`,
+    ].filter(Boolean).join('\n'),
+    destino: 'crm',
+    clave: 'school:contactar',
+  })
+}
+
 async function school(b, { ip } = {}) {
   if (txt(b.website, 200)) throw fallo(400, 'No se ha podido enviar')
   const correo = correoDe(b.email)
   const nombre = txt(b.nombre, 80)
   if (!nombre) throw fallo(400, 'Dinos cómo te llamas')
+  // La guía del vídeo del que viene (?guia= en la landing), si tiene forma de
+  // guía. Queda en la ficha: quien le escribe sabe por dónde entró.
+  const guia = guiaDe(b.guia)
+  // Y la campaña: la landing se la pasa a la academia en el enlace y la academia
+  // la manda con el alta. Solo las claves conocidas, recortadas.
+  const o = origenDe(b.origen)
+  const utm = Object.fromEntries(['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'].filter(k => o[k]).map(k => [k, o[k]]))
+  // La empresa es opcional en el quiz: si viene, va también a la columna
+  // «Empresa» de la ficha.
+  const empresa = txt(b.empresa, 120)
   const extra = {
+    ...(empresa ? { empresa } : {}),
     dedico: txt(b.dedico, 120),
+    quiero: txt(b.quiero, 120),
+    ingreso: txt(b.ingreso, 40),
+    usa_ia: txt(b.usa_ia, 40),
     edad: txt(b.edad, 12),
     residencia: txt(b.residencia, 120),
     telefono: txt(b.telefono, 40),
+    ...(guia ? { guia } : {}),
+    ...(Object.keys(utm).length ? { utm } : {}),
     apuntado: ahora(),
   }
   const c = comunidadPorClave('aiparatodo')
   const clientId = await perfil(c.perfil)
-  const linea = ['HELM Academy · se apuntó', extra.dedico && `dedica: ${extra.dedico}`, extra.residencia && `de ${extra.residencia}`, extra.edad && `${extra.edad} años`].filter(Boolean).join(' · ')
-  const previo = await buscar(clientId, correo, 'id, name, notes, phone, custom_fields, pipeline_id, status')
+  const linea = ['HELM Academy · se apuntó', empresa && `empresa: ${empresa}`, guia && `guía: ${guia}`, extra.dedico && `dedica: ${extra.dedico}`, extra.quiero && `quiere: ${extra.quiero}`, extra.ingreso && `meta: ${extra.ingreso}`, extra.usa_ia && `IA: ${extra.usa_ia}`, extra.residencia && `de ${extra.residencia}`, extra.edad && `${extra.edad} años`].filter(Boolean).join(' · ')
+  const previo = await buscar(clientId, correo, 'id, name, company, notes, phone, custom_fields, pipeline_id, status, utm_source, utm_medium, utm_campaign, utm_content')
+  // Hasta cuándo hay que escribirle. Si ya se le dio un plazo y no ha vencido,
+  // la promesa sigue viva: quien repite el quiz (o un reintento de la academia)
+  // no reinicia el reloj ni vuelve a avisar al equipo. Vencido (volvió otro
+  // día), plazo y aviso nuevos.
+  const antes = previo?.custom_fields?.school?.contactar_antes
+  const promesaViva = Boolean(antes && Date.parse(antes) > Date.now())
+  extra.contactar_antes = promesaViva ? antes : new Date(Date.now() + CONTACTO.horas * 3_600_000).toISOString()
   // Apuntarse a HELM Academy da el acceso a AI para todo al momento (Alex,
   // 27-oct): para entrar basta con poner este mismo correo. Sin solicitud ni
-  // aprobación. La ficha va en la respuesta para abrirlo ya en este navegador.
+  // aprobación.
   const acceso = (antes) => ({ ...(antes || {}), acceso: 'aprobado', aprobado_at: antes?.aprobado_at || ahora(), via: antes?.via || 'helm-academy' })
   const [school, inicio] = await Promise.all([embudo(clientId, PIPELINE_SCHOOL), embudo(clientId, PIPELINE_INICIO)])
   const etapa = school.etapas.some(s => s.key === ETAPA_ACCESO_DADO) ? ETAPA_ACCESO_DADO : school.etapas[0]?.key || 'apuntado'
@@ -450,15 +510,21 @@ async function school(b, { ip } = {}) {
     await actualizar(previo.id, {
       ...(previo.name ? {} : { name: nombre }),
       ...(previo.phone || !extra.telefono ? {} : { phone: extra.telefono }),
-      notes: sumaNota(previo.notes, linea),
+      ...(previo.company || !empresa ? {} : { company: empresa }),
+      notes: sumaNota(sumaNota(previo.notes, linea), LINEA_PROMESA),
       custom_fields: {
         ...(previo.custom_fields || {}),
         school: { ...(previo.custom_fields?.school || {}), ...extra },
         [c.clave]: acceso(previo.custom_fields?.[c.clave]),
       },
       ...(mover ? { pipeline_id: school.id, status: etapa } : {}),
+      // Sus UTM son las de su primera llegada (de ellas cuelga la atribución de
+      // los anuncios): solo se rellenan los huecos. Las de esta entrada quedan
+      // en custom_fields.school.utm.
+      ...Object.fromEntries(['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'].filter(k => !previo[k] && o[k]).map(k => [k, o[k]])),
       last_activity_at: ahora(), updated_at: ahora(),
     })
+    if (!promesaViva) await avisaContacto(clientId, { nombre, correo, extra })
     return { ok: true, id: await ficha(clientId, previo.id) }
   }
   if (!rateLimit({ key: `school:${ip || 'anon'}`, max: ALTAS_POR_IP_HORA, windowMs: 3_600_000 }).ok) {
@@ -468,13 +534,207 @@ async function school(b, { ip } = {}) {
   const id = await crear({
     client_id: clientId, name: nombre, email: correo,
     ...(extra.telefono ? { phone: extra.telefono } : {}),
-    source: 'HELM Academy', notes: linea,
+    ...(empresa ? { company: empresa } : {}),
+    source: 'HELM Academy', notes: `${linea}\n${LINEA_PROMESA}`,
     pipeline_id: school.id, status: etapa,
-    utm_source: 'helm-academy', utm_medium: 'skool',
+    deal_value: VALOR_LEAD_SCHOOL,
+    // Con campaña, la suya; sin ella, lo de siempre.
+    utm_source: o.utm_source || 'helm-academy',
+    utm_medium: o.utm_medium || (o.utm_source ? null : 'skool'),
+    ...(o.utm_campaign ? { utm_campaign: o.utm_campaign } : {}),
+    ...(o.utm_content ? { utm_content: o.utm_content } : {}),
     custom_fields: { school: extra, [c.clave]: acceso(null) },
     last_activity_at: ahora(), updated_at: ahora(),
   })
+  await avisaContacto(clientId, { nombre, correo, extra })
   return { ok: true, id: await ficha(clientId, id) }
+}
+
+// ── HELM Academy: la iniciación de los alumnos ──────────────────────────────
+// Quien compra la formación de HELM rellena antes de su primera sesión uno a uno
+// el formulario de iniciación de la academia (academy.helmm.app/iniciacion). La
+// academia lo guarda y lo manda aquí desde su servidor. Aquí:
+//   · el contacto va al embudo «Alumnos» de silvestre, etapa «Iniciación
+//     rellenada» (si ya estaba en Alumnos y más adelante, no retrocede);
+//   · las respuestas van al formulario «iniciacion» de Formularios, que es la
+//     pestaña que el equipo lee en la ficha;
+//   · una actividad en su historial y un aviso (campana + Telegram).
+//
+// No es pública como las demás: la llama solo la academia, con la clave que
+// comparten (ACADEMY_ALUMNOS_SECRETO aquí, ALUMNOS_SECRETO allí). Sin la clave
+// no entra nadie en el embudo de los alumnos.
+//
+// Las preguntas las manda la academia con cada envío (`campos`), y aquí se deja
+// el formulario igual que ellas: si allí cambia una pregunta, la ficha la
+// enseña sin tocar HELM. El formulario está apagado (active = false): no se
+// puede rellenar desde el enlace público de Formularios, solo desde la academia.
+//
+// La academia reintenta hasta que HELM contesta. Para que un reintento no deje
+// dos respuestas iguales, cada envío trae su id (`iniciacion_id`), que queda en
+// meta de la respuesta.
+const PIPELINE_ALUMNOS = 'Alumnos'
+const ETAPA_INICIACION = 'iniciacion'
+const FORM_INICIACION = 'iniciacion'
+const TIPOS_CAMPO = new Set(['select', 'multi', 'text', 'long'])
+const RE_CLAVE_CAMPO = /^[a-z][a-z0-9_]{0,40}$/
+const RE_INICIACION_ID = /^[a-f0-9]{16}$/
+
+function claveAcademiaValida(dada) {
+  const buena = String(process.env.ACADEMY_ALUMNOS_SECRETO || '')
+  if (buena.length < 32) throw fallo(503, 'La entrada de alumnos no está configurada')
+  const h = (v) => crypto.createHash('sha256').update(String(v)).digest()
+  return crypto.timingSafeEqual(h(dada || ''), h(buena))
+}
+
+// Las preguntas tal como las manda la academia, acotadas: forma de campo de
+// Formularios (key, type, label, options), sin nada más.
+function camposDe(v) {
+  if (!Array.isArray(v) || !v.length || v.length > 150) throw fallo(400, 'Faltan las preguntas')
+  const vistas = new Set()
+  return v.map((c) => {
+    const key = txt(c?.key, 41)
+    if (!RE_CLAVE_CAMPO.test(key) || vistas.has(key)) throw fallo(400, 'Pregunta no válida')
+    vistas.add(key)
+    const type = TIPOS_CAMPO.has(c?.type) ? c.type : 'text'
+    const options = Array.isArray(c?.options) ? c.options.slice(0, 40).map(o => txt(o, 160)).filter(Boolean) : []
+    return { key, type, label: txt(c?.label, 240) || key, ...(options.length ? { options } : {}), required: false }
+  })
+}
+
+// Las respuestas, solo de las preguntas declaradas; las de opciones, solo con
+// opciones que existen.
+function respuestasDe(v, campos) {
+  const r = v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+  const answers = {}
+  for (const c of campos) {
+    const x = r[c.key]
+    if (c.type === 'multi') {
+      const lista = (Array.isArray(x) ? x : []).slice(0, 40).map(o => txt(o, 160)).filter(o => o && (!c.options || c.options.includes(o)))
+      if (lista.length) answers[c.key] = [...new Set(lista)]
+    } else if (c.type === 'select') {
+      const o = txt(x, 160)
+      if (o && (!c.options || c.options.includes(o))) answers[c.key] = o
+    } else {
+      const t = txt(x, c.type === 'long' ? 2000 : 600)
+      if (t) answers[c.key] = t
+    }
+  }
+  return answers
+}
+
+// Para comparar preguntas sin depender del orden de las claves (jsonb lo cambia).
+const firmaCampos = (cs) => JSON.stringify((Array.isArray(cs) ? cs : []).map(c => [c?.key, c?.type, c?.label, c?.options || [], Boolean(c?.required)]))
+
+async function formularioIniciacion(clientId, campos, pipelineId) {
+  const { data: f } = await supabase.from('helm_forms').select('id, fields')
+    .eq('client_id', clientId).eq('slug', FORM_INICIACION).maybeSingle()
+  if (f) {
+    if (firmaCampos(f.fields) !== firmaCampos(campos)) {
+      const { error } = await supabase.from('helm_forms').update({ fields: campos, updated_at: ahora() }).eq('id', f.id)
+      if (error) console.warn('[leads] formulario de iniciación', error.message)
+    }
+    return f.id
+  }
+  const { data, error } = await supabase.from('helm_forms').insert({
+    client_id: clientId, slug: FORM_INICIACION, title: 'Iniciación de alumnos',
+    description: 'Lo rellena quien compra la formación, en academy.helmm.app/iniciacion. Aquí solo se leen las respuestas.',
+    fields: campos, active: false, pipeline_id: pipelineId, stage_key: ETAPA_INICIACION,
+  }).select('id').single()
+  if (error) { console.warn('[leads] formulario de iniciación', error.message); return null }
+  return data.id
+}
+
+// Lo primero que mira el equipo, en una línea (notas, historial y aviso).
+const resumenIniciacion = (a) => [
+  a.tipo_negocio, a.facturacion && `factura ${a.facturacion}`, a.horas_dia && `${a.horas_dia} al día`,
+  a.prioridad && `empieza por ${a.prioridad}`, a.objetivo_2_semanas && `a las 2 semanas: ${a.objetivo_2_semanas}`,
+].filter(Boolean).join(' · ')
+
+async function alumno(b, { req } = {}) {
+  if (!claveAcademiaValida(req?.headers?.['x-academia-secreto'])) throw fallo(403, 'No permitido')
+  const correo = correoDe(b.email)
+  const nombre = txt(b.nombre, 80)
+  if (!nombre) throw fallo(400, 'Falta el nombre')
+  const iniciacionId = RE_INICIACION_ID.test(String(b.iniciacion_id || '')) ? String(b.iniciacion_id) : null
+  if (!iniciacionId) throw fallo(400, 'Falta el id del envío')
+  const campos = camposDe(b.campos)
+  const answers = respuestasDe(b.respuestas, campos)
+  const telefono = txt(b.telefono, 40)
+  const negocio = txt(b.negocio, 120)
+  const redes = txt(b.redes, 200)
+
+  const clientId = await perfil()
+  const alumnos = await embudo(clientId, PIPELINE_ALUMNOS)
+  if (!alumnos.id) console.warn('[leads] falta el embudo', PIPELINE_ALUMNOS)
+  const claves = alumnos.etapas.map(s => s.key)
+  const etapa = claves.includes(ETAPA_INICIACION) ? ETAPA_INICIACION : claves[0] || ETAPA_INICIACION
+  const resumen = resumenIniciacion(answers)
+  const linea = ['HELM Academy · rellenó la iniciación', negocio && `negocio: ${negocio}`, resumen].filter(Boolean).join(' · ')
+  const extra = { enviado: ahora(), id: iniciacionId, ...(negocio ? { negocio } : {}), ...(redes ? { redes } : {}), ...(resumen ? { resumen } : {}) }
+
+  const previo = await buscar(clientId, correo, 'id, name, company, notes, phone, custom_fields, pipeline_id, status')
+  let id
+  if (previo) {
+    // A Alumnos, en «Iniciación rellenada». Quien ya está en Alumnos y más
+    // adelante (en sus sesiones, en la formación) no retrocede.
+    const yaAlumno = alumnos.id && previo.pipeline_id === alumnos.id
+    const atras = yaAlumno && claves.indexOf(previo.status) > claves.indexOf(etapa)
+    await actualizar(previo.id, {
+      ...(previo.name ? {} : { name: nombre }),
+      ...(previo.phone || !telefono ? {} : { phone: telefono }),
+      ...(previo.company || !negocio ? {} : { company: negocio }),
+      notes: sumaNota(previo.notes, linea),
+      custom_fields: { ...(previo.custom_fields || {}), iniciacion: extra },
+      ...(alumnos.id && !atras ? { pipeline_id: alumnos.id, status: etapa } : {}),
+      last_activity_at: ahora(), updated_at: ahora(),
+    })
+    id = previo.id
+  } else {
+    id = await crear({
+      client_id: clientId, name: nombre, email: correo,
+      ...(telefono ? { phone: telefono } : {}),
+      ...(negocio ? { company: negocio } : {}),
+      source: 'HELM Academy · Iniciación', notes: linea,
+      ...(alumnos.id ? { pipeline_id: alumnos.id, status: etapa } : {}),
+      utm_source: 'helm-academy', utm_medium: 'iniciacion',
+      custom_fields: { iniciacion: extra },
+      last_activity_at: ahora(), updated_at: ahora(),
+    })
+  }
+
+  // Si este envío ya había llegado (un reintento de la academia), no se repite
+  // ni la respuesta, ni la actividad, ni el aviso.
+  const formId = await formularioIniciacion(clientId, campos, alumnos.id)
+  if (formId) {
+    const { data: ya } = await supabase.from('helm_form_responses').select('id')
+      .eq('form_id', formId).eq('meta->>iniciacion_id', iniciacionId).limit(1)
+    if (ya?.length) return { ok: true, repetido: true }
+    const { error } = await supabase.from('helm_form_responses').insert({
+      client_id: clientId, form_id: formId, contact_id: id,
+      respondent: `${nombre} <${correo}>`, answers,
+      meta: { iniciacion_id: iniciacionId, origen: 'academy.helmm.app/iniciacion', ...(redes ? { redes } : {}) },
+    })
+    if (error) console.warn('[leads] respuesta de iniciación', error.message)
+  }
+  const { error: errAct } = await supabase.from('crm_activities').insert({
+    client_id: clientId, contact_id: id, type: 'note',
+    title: 'Rellenó el formulario de iniciación',
+    description: [resumen, 'Las respuestas, en la pestaña «Iniciación de alumnos» de la ficha.'].filter(Boolean).join('\n'),
+    performed_by: 'HELM Academy · Iniciación', performed_at: ahora(),
+  })
+  if (errAct) console.warn('[leads] actividad de iniciación', errAct.message)
+  await notificar(supabase, clientId, {
+    tipo: 'lead', nivel: 'info',
+    titulo: `Alumno nuevo: ${nombre} ha rellenado la iniciación`,
+    cuerpo: [
+      `${nombre}${negocio ? ` (${negocio})` : ''} · ${telefono || 'sin teléfono'} · ${correo}`,
+      resumen,
+      'Sus respuestas están en su ficha del CRM, embudo «Alumnos».',
+    ].filter(Boolean).join('\n'),
+    destino: 'crm',
+    clave: 'alumnos:iniciacion',
+  })
+  return { ok: true }
 }
 
 // ── AI para todo: acceso con aprobación ─────────────────────────────────────
@@ -571,9 +831,8 @@ async function comprobarAcceso(b) {
 // pregunta. Si el email ya está, se reutiliza la ficha: quien repite es la
 // misma persona, no un lead nuevo.
 async function puerta(b) {
-  const cfg = DOS_PASOS[b.landing]
-  if (!cfg) throw fallo(400, 'Landing desconocida')
-  const landing = b.landing
+  const landing = DOS_PASOS[b.landing] ? b.landing : null
+  if (!landing) throw fallo(400, 'Landing desconocida')
   const correo = correoDe(b.email)
   const nombre = txt(b.nombre, 120)
   const telefono = txt(b.telefono, 40)
@@ -587,7 +846,7 @@ async function puerta(b) {
     utm_campaign: o.utm_campaign || null,
     utm_content: o.utm_content || null,
   }
-  const clientId = await perfil(cfg.perfil)
+  const clientId = await perfil()
   const previo = await buscar(clientId, correo)
 
   if (landing === 'primermapa') {
@@ -623,19 +882,6 @@ async function puerta(b) {
     await actualizar(previo.id, base)
     return { id: await ficha(clientId, previo.id) }
   }
-  // Detrás de Cámara · Chuleta PDF: el lead entra en su embudo "Lead magnet".
-  if (landing === 'detrascamara') {
-    const pipe = cfg.pipeline ? await embudo(clientId, cfg.pipeline) : { id: null, etapas: [] }
-    const etapa = (pipe.etapas.find(s => /nuevo|lead/i.test(s.key)) || pipe.etapas[0])?.key || 'lead'
-    return {
-      id: await ficha(clientId, await crear({
-        ...base, client_id: clientId, email: correo,
-        pipeline_id: pipe.id, status: etapa,
-        source: 'Chuleta de parámetros · Detrás de Cámara', tags: ['chuleta-pdf'],
-        notes: 'Empezó la Chuleta de parámetros (lead magnet). Aún sin terminar.',
-      })),
-    }
-  }
   return {
     id: await ficha(clientId, await crear({
       ...base, client_id: clientId, email: correo,
@@ -652,7 +898,7 @@ async function puerta(b) {
 async function completar(b) {
   const cfg = DOS_PASOS[b.landing]
   if (!cfg) throw fallo(400, 'Landing desconocida')
-  const clientId = await perfil(cfg.perfil)
+  const clientId = await perfil()
   const datos = jsonAcotado(b.ficha)
   if (!datos) throw fallo(400, 'Faltan las respuestas')
   const contacto = await contactoDeLaFicha(b.id, clientId, 'id, custom_fields')
@@ -735,7 +981,7 @@ async function nota(b) {
   return { ok: true }
 }
 
-const ACCIONES = { masterclass, socio, miembro, puerta, completar, nota, school, 'solicitar-acceso': solicitarAcceso, 'comprobar-acceso': comprobarAcceso }
+const ACCIONES = { masterclass, socio, miembro, puerta, completar, nota, school, alumno, 'solicitar-acceso': solicitarAcceso, 'comprobar-acceso': comprobarAcceso }
 
 export default async function handler(req, res) {
   applyCors(req, res)
@@ -753,7 +999,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && action === 'apuntados') return res.status(200).json(await apuntados(req.query))
     if (req.method === 'POST' && ACCIONES[action]) {
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})
-      return res.status(200).json(await ACCIONES[action](body, { ip }))
+      return res.status(200).json(await ACCIONES[action](body, { ip, req }))
     }
     return res.status(405).json({ error: 'Método no permitido' })
   } catch (err) {

@@ -41,7 +41,7 @@ export async function puedeVerAvatar(auth, clientId) {
 
   // El oficio (closer, setter…) no va en el token: se mira en su ficha.
   const { data: persona, error: eRol } = await supabase.from('helm_team')
-    .select('role').eq('login_id', auth.userId).maybeSingle()
+    .select('role').eq('login_id', auth.userId).eq('client_id', clientId).maybeSingle()   // su oficio en ESTE perfil
   if (eRol) throw eRol
   // Sin oficio es quien montó el negocio (o un acceso de antes de los roles), y
   // el dueño no se limita: los dos lo ven todo, también en el panel.

@@ -439,7 +439,7 @@ function EnlaceCliente({ clientId }) {
   const [error, setError] = useState(null)
   const [copiado, setCopiado] = useState(false)
   const campo = useRef(null)
-  // El enlace público de la agencia (helm.s4sf.net/alta?a=…), para el negocio
+  // El enlace público de la agencia (helmm.app/alta?a=…), para el negocio
   // que aún no tiene perfil. Solo lo ve la agencia: a un cliente dentro de su
   // propio perfil no le dice nada. Si no se sabe la agencia, no sale: sin su
   // slug, el alta le llegaría a otra.

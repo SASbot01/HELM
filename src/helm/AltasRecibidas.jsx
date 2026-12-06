@@ -1,4 +1,4 @@
-// HELM — las altas que llegan por el enlace público (helm.s4sf.net/alta).
+// HELM — las altas que llegan por el enlace público (helmm.app/alta).
 //
 // Un negocio que aún no tiene perfil rellena ahí las 40 preguntas del alta
 // (pages/AltaHelm.jsx). Al enviarla aparece aquí, en el tablero de Perfiles: se

@@ -1,6 +1,7 @@
 // HELM — panel de usuarios (/usersadmin) y marca de guía vista.
 //
 //   POST ?action=guide-done   → cualquier usuario logueado marca SU guía vista
+//   POST ?action=change-password → cualquier usuario logueado cambia SU contraseña
 //   GET  ?action=list         → (superadmin) los de SU agencia: sus
 //                               administradores + los accesos de sus perfiles
 //                               (la plataforma ve todos)
@@ -9,6 +10,7 @@
 import { supabase } from './lib/supabase.js'
 import { applyCors, validateAuth, requireSuperAdmin, olvidarAcceso } from './_lib/auth.js'
 import { perfilesVisibles } from './_lib/access.js'
+import { hashPassword } from './_lib/passwords.js'
 
 export default async function handler(req, res) {
   applyCors(req, res)
@@ -22,6 +24,24 @@ export default async function handler(req, res) {
     try { auth = await validateAuth(req, { required: true }) }
     catch (err) { return res.status(err.statusCode || 401).json({ error: err.message }) }
     if (auth.userId) await supabase.from('team').update({ guide_seen: true }).eq('id', auth.userId)
+    return res.status(200).json({ success: true })
+  }
+
+  // El usuario cambia SU PROPIA contraseña (no requiere superadmin). Se usa
+  // para el cambio forzado tras un alta con contraseña por defecto: al
+  // guardarla se limpia must_change_password, que es lo que destraba el panel.
+  // Solo toca SU fila (auth.userId), nunca la de otro.
+  if (req.method === 'POST' && action === 'change-password') {
+    let auth
+    try { auth = await validateAuth(req, { required: true }) }
+    catch (err) { return res.status(err.statusCode || 401).json({ error: err.message }) }
+    if (!auth.userId) return res.status(403).json({ error: 'Sesión sin usuario' })
+    const nueva = String(req.body?.password || '')
+    if (nueva.length < 8) return res.status(400).json({ error: 'La contraseña necesita al menos 8 caracteres' })
+    const { error } = await supabase.from('team')
+      .update({ password_hash: hashPassword(nueva), must_change_password: false })
+      .eq('id', auth.userId)
+    if (error) return res.status(500).json({ error: 'No se pudo guardar la contraseña' })
     return res.status(200).json({ success: true })
   }
 

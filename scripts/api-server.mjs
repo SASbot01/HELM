@@ -19,6 +19,8 @@ const PORT = process.env.API_PORT ? Number(process.env.API_PORT) : 5182
 function resolveHandlerFile(pathname) {
   let rel = pathname.replace(/^\/api\/?/, '').replace(/\/+$/, '')
   if (!rel) rel = 'index'
+  // _lib/ y lib/ son módulos internos, no rutas: desde fuera no se cargan.
+  if (rel.split('/').some(t => t.startsWith('_') || t.startsWith('.')) || /^lib(\/|$)/.test(rel)) return null
   const tryList = [
     path.join(API_ROOT, `${rel}.js`),
     path.join(API_ROOT, rel, 'index.js'),
@@ -45,6 +47,7 @@ const MAX_CUERPO = 30 * 1024 * 1024
 const EN_CRUDO = {
   '/api/editor': ['subir', 'trozo', 'recurso'],
   '/api/trial-reels': ['trozo'],
+  '/api/reels': ['recurso-trozo'],
 }
 const subidaEnCrudo = (pathname, query) =>
   (EN_CRUDO[pathname.replace(/\/+$/, '')] || []).includes(query.action)

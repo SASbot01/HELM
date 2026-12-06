@@ -3,6 +3,7 @@ import { supabase } from '../utils/supabase'
 import { esDeEsteProducto, productoActual } from './producto'
 import { SLUG_RE, slugify, RUTAS_DE_LA_WEB, filaPerfilNuevo, pipelineInicial } from './perfilNuevo'
 import { tipoDeArchivo, NO_ADMITIDO } from '../../api/_lib/almacen.js'
+import { tras401 } from './sesion'
 
 export { supabase }
 
@@ -107,6 +108,24 @@ export async function fetchRows(table, clientId, { order = 'created_at', asc = f
   const { data, error } = await q
   if (error) { console.warn(`[helm] fetch ${table}`, error.message); return [] }
   return data || []
+}
+
+// Trae TODAS las filas del cliente, paginando en bloques. `fetchRows` corta a
+// 500 (y PostgREST puede topar por petición), así que un perfil con muchos
+// contactos perdía sus leads más viejos en el CRM: el tablero cargaba solo los
+// 500 más recientes y las columnas trabajadas (interesado, contactado…) salían
+// vacías aunque los datos siguieran en la base. Esto los trae todos.
+export async function fetchAllRows(table, clientId, { order = 'created_at', asc = false, page = 1000 } = {}) {
+  const out = []
+  for (let from = 0; ; from += page) {
+    const { data, error } = await supabase.from(table).select('*')
+      .eq('client_id', clientId).order(order, { ascending: asc }).range(from, from + page - 1)
+    if (error) { console.warn(`[helm] fetchAll ${table}`, error.message); break }
+    if (!data || !data.length) break
+    out.push(...data)
+    if (data.length < page) break
+  }
+  return out
 }
 
 // Igual que fetchRows pero devolviendo el error en vez de tragárselo. Lo usan
@@ -325,14 +344,11 @@ async function apiFetch(path, { method = 'GET', body } = {}) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
   const data = await r.json().catch(() => ({}))
-  if (r.status === 401) {
-    // Sesión sin JWT válido (o caducado): no tiene arreglo desde aquí, hay que
-    // volver a entrar. Limpiamos y mandamos al login en vez de dejar la vista
-    // colgada con un error que el usuario no puede resolver.
-    localStorage.removeItem('bw_admin_jwt')
-    localStorage.removeItem('bw_superadmin')
-    localStorage.removeItem('bw_client')
-    if (typeof window !== 'undefined') window.location.href = '/login'
+  // Sesión sin JWT válido (o caducado): no tiene arreglo desde aquí, hay que
+  // volver a entrar. Pero un 401 también puede ser de Instagram, Google o Meta
+  // Ads con el permiso caducado: entonces la sesión sigue y la vista enseña el
+  // mensaje (ver ./sesion.js).
+  if (r.status === 401 && await tras401(token)) {
     throw new Error('Tu sesión ha caducado. Vuelve a iniciar sesión.')
   }
   // Sin créditos: el panel abre la recarga esté donde esté (AvisoSinSaldo, en
@@ -346,6 +362,9 @@ async function apiFetch(path, { method = 'GET', body } = {}) {
     const err = new Error(data?.error || `Error ${r.status}`)
     err.status = r.status
     if (data?.codigo) err.codigo = data.codigo
+    // El resto de la respuesta, por si trae cifras (Email marketing: el número
+    // nuevo de personas cuando la audiencia cambia antes de lanzar).
+    err.datos = data
     throw err
   }
   return data
@@ -356,6 +375,7 @@ export const usersApi = {
   list: () => apiFetch('/api/users?action=list'),
   setActive: (type, id, active) => apiFetch('/api/users?action=set-active', { method: 'POST', body: { type, id, active } }),
   guideDone: () => apiFetch('/api/users?action=guide-done', { method: 'POST' }),
+  changePassword: (password) => apiFetch('/api/users?action=change-password', { method: 'POST', body: { password } }),
 }
 
 export const chatApi = {
@@ -388,6 +408,31 @@ export const equipoApi = {
     apiFetch('/api/equipo?action=grant', { method: 'POST', body: { clientId, personId, email, password, level } }),
   revoke: (clientId, personId) =>
     apiFetch('/api/equipo?action=revoke', { method: 'POST', body: { clientId, personId } }),
+  // Vincular una cuenta que YA existe (de otro perfil) para que esta persona
+  // entre también a este perfil con una sola cuenta. No toca su contraseña.
+  vincular: (clientId, personId, email) =>
+    apiFetch('/api/equipo?action=vincular', { method: 'POST', body: { clientId, personId, email } }),
+  desvincular: (clientId, personId) =>
+    apiFetch('/api/equipo?action=desvincular', { method: 'POST', body: { clientId, personId } }),
+  // Cuentas que ya existen en la agencia y no están en este perfil, y añadir una.
+  disponibles: (clientId) =>
+    apiFetch(`/api/equipo?action=disponibles&clientId=${encodeURIComponent(clientId)}`),
+  agregarExistente: (clientId, { loginId, role, name }) =>
+    apiFetch('/api/equipo?action=agregar-existente', { method: 'POST', body: { clientId, loginId, role, name } }),
+}
+
+// Administración comercial: la actividad del CRM de cada comercial. Solo para
+// quien manda en el perfil (api/comercial.js lo exige con mandaEnPerfil).
+export const comercialApi = {
+  actividad: (clientId, { desde, hasta } = {}) => apiFetch(`/api/comercial?clientId=${encodeURIComponent(clientId)}`
+    + (desde ? `&desde=${desde}` : '') + (hasta ? `&hasta=${hasta}` : '')),
+}
+
+// Perfiles de una cuenta de equipo con acceso a varios: la lista (para el
+// selector) y el cambio de perfil activo (reemite el token con el nuevo).
+export const perfilApi = {
+  mios: () => apiFetch('/api/admin?action=mis-perfiles'),
+  cambiar: (clientId) => apiFetch('/api/admin?action=cambiar-perfil', { method: 'POST', body: { clientId } }),
 }
 
 // Niveles de acceso al panel. Es distinto del ROL de la persona (closer,
@@ -430,6 +475,38 @@ export const adsApi = {
   borrar: (clientId, id) => apiFetch(`/api/ads?action=borrar&clientId=${clientId}&id=${id}`, { method: 'DELETE' }),
 }
 
+// Reels (api/reels.js): publicar desde HELM, los reels con sus métricas, pasar
+// a prueba los que superan la mediana y la cola de prueba y variantes. El vídeo
+// se sube con la subida por trozos de Trial reels (trialReelsApi.fuente +
+// urlTrozo) y después se manda publicar con su fuenteId.
+export const reelsApi = {
+  lista: (clientId) => apiFetch(`/api/reels?action=lista&clientId=${clientId}`),
+  // Taller: lo que se edita, lo que va a salir, las colas, lo publicado y los
+  // avisos del autopublicador del minipc (solo lectura). Los vídeos vienen con
+  // su enlace firmado (sirve en <video>/<img> sin cabecera de sesión).
+  taller: (clientId) => apiFetch(`/api/reels?action=taller&clientId=${encodeURIComponent(clientId)}`),
+  publicar: (clientId, { fuenteId, caption, trial }) =>
+    apiFetch('/api/reels?action=publicar', { method: 'POST', body: { clientId, fuenteId, caption, trial } }),
+  aPrueba: (clientId, mediaId) => apiFetch('/api/reels?action=a-prueba', { method: 'POST', body: { clientId, mediaId } }),
+  config: (clientId, cambios) => apiFetch('/api/reels?action=config', { method: 'POST', body: { clientId, ...cambios } }),
+  cancelar: (clientId, id) => apiFetch('/api/reels?action=cancelar', { method: 'POST', body: { clientId, id } }),
+  reintentar: (clientId, id) => apiFetch('/api/reels?action=reintentar', { method: 'POST', body: { clientId, id } }),
+  descarga: (clientId, mediaId) => apiBlob(`/api/reels?action=descarga&clientId=${clientId}&mediaId=${encodeURIComponent(mediaId)}`),
+  // Recursos: el encargo se crea con la lista de archivos y cada archivo va por
+  // trozos a urlRecurso (subePorTrozos de ./subida.js).
+  recursoCrear: (clientId, { enlace, nota, archivos }) =>
+    apiFetch('/api/reels?action=recurso-crear', { method: 'POST', body: { clientId, enlace, nota, archivos } }),
+  urlRecurso: (clientId, id, i) => `/api/reels?action=recurso-trozo&clientId=${encodeURIComponent(clientId)}&id=${encodeURIComponent(id)}&i=${i}`,
+}
+
+// Estudio de Ads Library (api/ads-library.js): pegas el enlace de un anuncio,
+// HELM lo carga y lo estudia. Cada estudio es de un cliente (el perfil abierto).
+export const adsLibraryApi = {
+  lista: (clientId) => apiFetch(`/api/ads-library?action=lista&clientId=${clientId}`),
+  estudiar: (clientId, { url, texto }) => apiFetch('/api/ads-library?action=estudiar', { method: 'POST', body: { clientId, url, texto } }),
+  borrar: (clientId, id) => apiFetch('/api/ads-library?action=borrar', { method: 'POST', body: { clientId, id } }),
+}
+
 // Contenido: marcar un guion como grabado (solo lo marca: el vídeo ya no se
 // busca solo en Drive) y leer en qué fase de Drive está cada guion (Roadmap).
 export const contenidoApi = {
@@ -442,14 +519,35 @@ export const contenidoApi = {
 // vuelve enmascarado; las métricas se leen luego de helm_ig_media, no de Meta.
 export const instagramApi = {
   status: (clientId) => apiFetch(`/api/instagram?action=status&clientId=${clientId}`),
-  authUrl: (clientId) => apiFetch(`/api/instagram?action=auth-url&clientId=${clientId}`),
+  authUrl: (clientId, { publicar = false } = {}) =>
+    apiFetch(`/api/instagram?action=auth-url&clientId=${clientId}${publicar ? '&publicar=1' : ''}`),
   link: (clientId, token) =>
     apiFetch('/api/instagram?action=link', { method: 'POST', body: { clientId, token } }),
   unlink: (clientId) => apiFetch(`/api/instagram?action=unlink&clientId=${clientId}`, { method: 'DELETE' }),
   sync: (clientId, limite = 60) =>
     apiFetch('/api/instagram?action=sync', { method: 'POST', body: { clientId, limite } }),
+  // Repasar TODAS las publicaciones guardadas: lo hace el worker por detrás
+  // (son minutos); aquí solo se encarga. → { encolada, piezas }
+  syncTodo: (clientId) =>
+    apiFetch('/api/instagram?action=sync', { method: 'POST', body: { clientId, completa: true } }),
   informe: (clientId, dias) =>
     apiFetch(`/api/instagram?action=informe&clientId=${clientId}${dias ? `&dias=${dias}` : ''}`),
+}
+
+// Redes (api/redes.js): conectar X, YouTube, TikTok y LinkedIn y publicar en
+// ellas los reels de la cola.
+export const redesApi = {
+  status: (clientId) => apiFetch(`/api/redes?action=status&clientId=${clientId}`),
+  authUrl: (clientId, red) => apiFetch(`/api/redes?action=auth-url&clientId=${clientId}&red=${red}`),
+  unlink: (clientId, red) => apiFetch(`/api/redes?action=unlink&clientId=${clientId}&red=${red}`, { method: 'DELETE' }),
+  config: (clientId, red, cambios) => apiFetch('/api/redes?action=config', { method: 'POST', body: { clientId, red, ...cambios } }),
+  tiktokCreator: (clientId) => apiFetch(`/api/redes?action=tiktok-creator&clientId=${clientId}`),
+  reels: (clientId) => apiFetch(`/api/redes?action=reels&clientId=${clientId}`),
+  publicaciones: (clientId) => apiFetch(`/api/redes?action=publicaciones&clientId=${clientId}`),
+  preparar: (clientId, redes, items) => apiFetch('/api/redes?action=preparar', { method: 'POST', body: { clientId, redes, items } }),
+  aprobar: (clientId, items) => apiFetch('/api/redes?action=aprobar', { method: 'POST', body: { clientId, items } }),
+  cancelar: (clientId, id) => apiFetch('/api/redes?action=cancelar', { method: 'POST', body: { clientId, id } }),
+  reintentar: (clientId, id) => apiFetch('/api/redes?action=reintentar', { method: 'POST', body: { clientId, id } }),
 }
 
 // Estudio de contenido (api/estudio-contenido.js): el estudio de verdad del
@@ -482,6 +580,29 @@ export const metaAdsApi = {
   topes: (clientId, topes) => apiFetch(`/api/meta-ads?action=topes&${qMeta(clientId)}`, { method: 'POST', body: topes }),
   parar: (clientId, cuenta) => apiFetch(`/api/meta-ads?action=parar&${qMeta(clientId)}`, { method: 'POST', body: cuenta ? { cuenta } : {} }),
   reanudar: (clientId, cuenta) => apiFetch(`/api/meta-ads?action=reanudar&${qMeta(clientId)}`, { method: 'POST', body: { cuenta } }),
+}
+
+// Email marketing (api/email-marketing.js): campañas al CRM por la cuenta de
+// Resend del perfil. La clave se manda una vez y no vuelve: `estado` solo trae
+// los cuatro últimos. Cambiar o lanzar algo, solo quien manda en el perfil.
+const qEmail = (clientId, extra = '') => `/api/email-marketing?clientId=${encodeURIComponent(clientId)}${extra}`
+export const emailMarketingApi = {
+  estado: (clientId) => apiFetch(qEmail(clientId, '&action=estado')),
+  ajustes: (clientId, datos) => apiFetch(qEmail(clientId, '&action=ajustes'), { method: 'POST', body: datos }),
+  quitarClave: (clientId) => apiFetch(qEmail(clientId, '&action=clave'), { method: 'DELETE' }),
+  audiencia: (clientId, audiencia) => apiFetch(qEmail(clientId, '&action=audiencia'), { method: 'POST', body: audiencia }),
+  campanas: (clientId) => apiFetch(qEmail(clientId, '&action=campanas')),
+  campana: (clientId, id) => apiFetch(qEmail(clientId, `&action=campana&id=${encodeURIComponent(id)}`)),
+  guardar: (clientId, campana) => apiFetch(qEmail(clientId, '&action=guardar'), { method: 'POST', body: campana }),
+  duplicar: (clientId, id) => apiFetch(qEmail(clientId, '&action=duplicar'), { method: 'POST', body: { id } }),
+  borrar: (clientId, id) => apiFetch(qEmail(clientId, `&action=campana&id=${encodeURIComponent(id)}`), { method: 'DELETE' }),
+  prueba: (clientId, id) => apiFetch(qEmail(clientId, '&action=prueba'), { method: 'POST', body: { id } }),
+  lanzar: (clientId, id, confirmar) => apiFetch(qEmail(clientId, '&action=lanzar'), { method: 'POST', body: { id, confirmar } }),
+  pausar: (clientId, id) => apiFetch(qEmail(clientId, '&action=pausar'), { method: 'POST', body: { id } }),
+  reanudar: (clientId, id) => apiFetch(qEmail(clientId, '&action=reanudar'), { method: 'POST', body: { id } }),
+  bajas: (clientId) => apiFetch(qEmail(clientId, '&action=bajas')),
+  apuntarBaja: (clientId, email, nota) => apiFetch(qEmail(clientId, '&action=baja'), { method: 'POST', body: { email, nota } }),
+  quitarBaja: (clientId, email, nota) => apiFetch(qEmail(clientId, '&action=quitar-baja'), { method: 'POST', body: { email, nota, pedido: true } }),
 }
 
 // La bandeja de los agentes de departamento (api/propuestas.js): lo que
@@ -520,6 +641,23 @@ export const calendlyApi = {
   eventos: (clientId) => apiFetch(`/api/calendly?action=eventos&clientId=${clientId}`),
 }
 
+// Fathom por perfil (Llamadas → Estudio de llamadas): una cuenta por usuario de
+// Fathom, cada una con su webhook. La clave nunca vuelve al navegador (solo
+// last4). Las transcripciones y su análisis van por api/fathom.js, no por la
+// pasarela: la tabla no está en PANEL.
+export const fathomApi = {
+  status: (clientId) => apiFetch(`/api/fathom?action=status&clientId=${clientId}`),
+  link: (clientId, apiKey, etiqueta) => apiFetch('/api/fathom?action=link', { method: 'POST', body: { clientId, apiKey, etiqueta } }),
+  unlink: (clientId, cuenta) => apiFetch(`/api/fathom?action=unlink&clientId=${clientId}&cuenta=${cuenta}`, { method: 'DELETE' }),
+  // extra: { cuenta } para una sola cuenta, { cursores } para seguir una importación cortada.
+  importar: (clientId, dias = 30, extra = {}) => apiFetch('/api/fathom?action=importar', { method: 'POST', body: { clientId, dias, ...extra } }),
+  lista: (clientId, tipo) => apiFetch(`/api/fathom?action=lista&clientId=${clientId}${tipo ? `&tipo=${tipo}` : ''}`),
+  detalle: (clientId, id) => apiFetch(`/api/fathom?action=detalle&clientId=${clientId}&id=${id}`),
+  tipo: (clientId, id, tipo) => apiFetch('/api/fathom?action=tipo', { method: 'POST', body: { clientId, id, tipo } }),
+  analizar: (clientId, id) => apiFetch('/api/fathom?action=analizar', { method: 'POST', body: id ? { clientId, id } : { clientId } }),
+  estudio: (clientId) => apiFetch(`/api/fathom?action=estudio&clientId=${clientId}`),
+}
+
 // Telegram por perfil: hablar con la IA del perfil desde el móvil. El token
 // del bot nunca vuelve al navegador (solo @usuario y los cuatro últimos
 // caracteres); los chats autorizados y el código de /vincular sí, que es lo
@@ -530,6 +668,18 @@ export const telegramApi = {
   unlink: (clientId) => apiFetch(`/api/telegram?action=unlink&clientId=${clientId}`, { method: 'DELETE' }),
   codigo: (clientId) => apiFetch('/api/telegram?action=codigo', { method: 'POST', body: { clientId } }),
   quitarChat: (clientId, chatId) => apiFetch(`/api/telegram?action=chat&clientId=${clientId}&chatId=${encodeURIComponent(chatId)}`, { method: 'DELETE' }),
+}
+
+// Avisos de leads por WhatsApp (solo Silvestre AI, api/whatsapp-avisos.js): el
+// QR para vincular el WhatsApp de la agencia, el grupo al que van los avisos y
+// qué perfiles avisan. El secreto del servicio y las credenciales de WhatsApp
+// se quedan en el servidor.
+export const whatsappAvisosApi = {
+  estado: (clientId) => apiFetch(`/api/whatsapp-avisos?action=estado&clientId=${clientId}`),
+  grupos: (clientId) => apiFetch(`/api/whatsapp-avisos?action=grupos&clientId=${clientId}`),
+  guardar: (clientId, datos) => apiFetch('/api/whatsapp-avisos?action=guardar', { method: 'POST', body: { clientId, ...datos } }),
+  prueba: (clientId, grupo) => apiFetch('/api/whatsapp-avisos?action=prueba', { method: 'POST', body: { clientId, grupo } }),
+  desconectar: (clientId) => apiFetch('/api/whatsapp-avisos?action=desconectar', { method: 'POST', body: { clientId } }),
 }
 
 // Scraper: leads de cinco fuentes al pipeline. Todo pasa por el servidor —las
@@ -612,7 +762,7 @@ export const onboardingApi = {
   enlaceAlta: (clientId) => apiFetch('/api/onboarding?action=enlace', { method: 'POST', body: { clientId } }),
 }
 
-// ── Altas recibidas: el alta pública sin perfil (helm.s4sf.net/alta) ───────
+// ── Altas recibidas: el alta pública sin perfil (helmm.app/alta) ───────
 // Un negocio que aún no tiene perfil rellena las 40 preguntas en /alta (sin
 // sesión: src/pages/AltaHelm.jsx). Le llegan a la agencia de ?a=<slug> —sin
 // él, a la de la casa—, que las ve en el tablero de Perfiles y desde ahí le
@@ -643,7 +793,7 @@ export const accesosApi = {
 
 // El enlace público del alta de una agencia. Siempre con su slug: sin él, lo
 // que se rellene le llega a la agencia de la casa, no a la que lo mandó.
-const ALTA_PUBLICA = 'https://helm.s4sf.net/alta'
+const ALTA_PUBLICA = 'https://helmm.app/alta'
 export const enlaceAltaPublica = (agenciaSlug) =>
   agenciaSlug ? `${ALTA_PUBLICA}?a=${encodeURIComponent(agenciaSlug)}` : ALTA_PUBLICA
 
@@ -779,6 +929,17 @@ export const radarApi = {
   ahora: (clientId) => apiFetch(`/api/radar?action=ahora&clientId=${clientId}`, { method: 'POST' }),
 }
 
+// La Fábrica: los procesos internos que la plataforma lleva sobre cada perfil
+// (api/fabrica.js, solo plataforma). Separado del CRM del cliente a propósito.
+export const fabricaApi = {
+  lista: (clientId) => apiFetch(`/api/fabrica?action=lista&clientId=${clientId}`),
+  crear: (clientId, t) => apiFetch(`/api/fabrica?action=crear&clientId=${clientId}`, { method: 'POST', body: t }),
+  mover: (clientId, id, cambios) => apiFetch(`/api/fabrica?action=mover&clientId=${clientId}`, { method: 'POST', body: { id, ...cambios } }),
+  anotar: (clientId, id, nota) => apiFetch(`/api/fabrica?action=anotar&clientId=${clientId}`, { method: 'POST', body: { id, nota } }),
+  editar: (clientId, id, cambios) => apiFetch(`/api/fabrica?action=editar&clientId=${clientId}`, { method: 'POST', body: { id, ...cambios } }),
+  borrar: (clientId, id) => apiFetch(`/api/fabrica?action=borrar&clientId=${clientId}`, { method: 'POST', body: { id } }),
+}
+
 // Portadas de reels (api/portadas.js). El vídeo y la portada llegan como
 // archivo, no como JSON: van por apiBlob, con la misma sesión que apiFetch.
 async function apiBlob(path) {
@@ -872,11 +1033,7 @@ async function pideEditor(path, { method = 'GET', body } = {}) {
   })
   const data = await r.json().catch(() => ({}))
   // La sesión caducada y el sin saldo, igual que en apiFetch.
-  if (r.status === 401) {
-    localStorage.removeItem('bw_admin_jwt')
-    localStorage.removeItem('bw_superadmin')
-    localStorage.removeItem('bw_client')
-    if (typeof window !== 'undefined') window.location.href = '/login'
+  if (r.status === 401 && await tras401(token)) {
     throw Object.assign(new Error('Tu sesión ha caducado. Vuelve a iniciar sesión.'), { status: 401, datos: data })
   }
   if (r.status === 402 && typeof window !== 'undefined') {
@@ -917,6 +1074,7 @@ export const webCreatorApi = {
 export const setterIgApi = {
   estado: (clientId) => apiFetch(`/api/setter-ig?action=estado&clientId=${clientId}`),
   guardar: (clientId, config) => apiFetch('/api/setter-ig?action=config', { method: 'POST', body: { clientId, config } }),
+  ejemplos: (clientId, ejemplos) => apiFetch('/api/setter-ig?action=ejemplos', { method: 'POST', body: { clientId, ejemplos } }),
   conectar: (clientId) => apiFetch(`/api/setter-ig?action=conectar&clientId=${clientId}`),
   conversaciones: (clientId) => apiFetch(`/api/setter-ig?action=conversaciones&clientId=${clientId}`),
   hilo: (clientId, id) => apiFetch(`/api/setter-ig?action=hilo&clientId=${clientId}&id=${encodeURIComponent(id)}`),

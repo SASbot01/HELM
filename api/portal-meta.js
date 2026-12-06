@@ -120,7 +120,7 @@ export default async function handler(req, res) {
   }
 
   const slug = String(req.query.slug || '').toLowerCase()
-  // El enlace de entrada al panel (helm.s4sf.net/<slug>). Este endpoint nació
+  // El enlace de entrada al panel (helmm.app/<slug>). Este endpoint nació
   // para la comunidad interna (/c/<slug>); al retirarse esa sección solo queda
   // el panel, así que `tipo=panel` ya no distingue nada y se ignora.
   const url = `https://${host}/${encodeURIComponent(slug)}`

@@ -21,7 +21,8 @@ import {
   MODELOS_CLAUDE, MODELO_POR_DEFECTO, modeloValido,
   verificarClave, getIaConfig, saveIaConfig, deleteIaConfig,
 } from './_lib/anthropic.js'
-import { llmHealth, llmInfo, olvidarProveedor } from './_lib/llm.js'
+import { llmHealth, llmInfo, olvidarProveedor, proveedorDe } from './_lib/llm.js'
+import { iaDeLaCasa } from './_lib/creditos.js'
 
 const catalogo = MODELOS_CLAUDE.map(({ id, label, desc }) => ({ id, label, desc }))
 
@@ -56,9 +57,15 @@ export default async function handler(req, res) {
     const row = await getIaConfig(supabase, clientId)
     const cfg = row?.config || {}
     const enClaude = Boolean(row?.enabled && cfg.apiKey)
+    // La agencia de la casa no pone clave: va con la de HELM (iaDeLaCasa).
+    const casa = !enClaude && await iaDeLaCasa(clientId)
+    // Con la clave de HELM caída, la casa sigue en el modelo local (claveHelmViva en llm.js).
+    const casaEnClaude = casa && (await proveedorDe(clientId)).tipo === 'claude'
     return res.status(200).json({
-      proveedor: enClaude ? 'claude' : 'local',
-      model: enClaude ? (cfg.model || MODELO_POR_DEFECTO) : llmInfo.model,
+      proveedor: enClaude || casaEnClaude ? 'claude' : 'local',
+      casa,
+      casaEnClaude,
+      model: enClaude || casaEnClaude ? (cfg.model || MODELO_POR_DEFECTO) : llmInfo.model,
       last4: enClaude ? (cfg.last4 || null) : null,
       updatedAt: row?.updated_at || null,
       local: llmInfo,

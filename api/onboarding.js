@@ -9,7 +9,7 @@
 // cuenta que le manda la agencia (/alta/<token>). Lo del enlace no pasa por la
 // IA ni gasta créditos: solo valida y guarda.
 //
-// Y el alta pública (helm.s4sf.net/alta, sin token): la rellena un negocio que
+// Y el alta pública (helmm.app/alta, sin token): la rellena un negocio que
 // aún no tiene perfil, la agencia la recibe en «Altas recibidas» y desde ahí
 // crea el perfil con las respuestas dentro (helm_altas, migración 105).
 //
@@ -353,7 +353,7 @@ async function altaPublica(req, res) {
 }
 
 // ── El alta pública, sin perfil ────────────────────────────────────────────
-// helm.s4sf.net/alta, sin token: un negocio que aún no es cliente deja sus
+// helmm.app/alta, sin token: un negocio que aún no es cliente deja sus
 // datos de contacto, rellena las mismas 40 preguntas y la envía. La agencia la
 // recibe en «Altas recibidas» (tablero de Perfiles) y desde ahí crea el perfil
 // con las respuestas dentro o la descarta. Vive en helm_altas (migración 105).
@@ -614,7 +614,7 @@ async function avisaAltaEnviada(alta) {
     const casa = agencia.perfil_casa_id && (await agenciaDe(agencia.perfil_casa_id)) === agencia.id
       ? agencia.perfil_casa_id : null
     if (casa) {
-      const base = (process.env.HELM_PUBLIC_URL || 'https://helm.s4sf.net').trim().replace(/\/$/, '')
+      const base = (process.env.HELM_PUBLIC_URL || 'https://helmm.app').trim().replace(/\/$/, '')
       await notificar(supabase, casa, {
         tipo: 'lead', nivel: 'info', titulo, cuerpo, destino: `${base}/admin`,
         // La segunda red, por si dos envíos casi a la vez se dan los dos por primeros.
@@ -1002,7 +1002,7 @@ export default async function handler(req, res) {
     }
     const expiresIn = 60 * 60 * 24 * ALTA_DIAS
     const token = await signJwt({ kind: 'alta', clientId }, { expiresIn })
-    const base = (process.env.HELM_PUBLIC_URL || 'https://helm.s4sf.net').trim().replace(/\/$/, '')
+    const base = (process.env.HELM_PUBLIC_URL || 'https://helmm.app').trim().replace(/\/$/, '')
     return res.status(200).json({
       url: `${base}/alta/${token}`,
       caduca: new Date(Date.now() + expiresIn * 1000).toISOString(),

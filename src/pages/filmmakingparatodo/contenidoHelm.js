@@ -9,8 +9,8 @@
 // comprobado contra el código el 12/10/2026.
 // TODO-ABEL: revisar el texto y contarlo con su experiencia.
 
-export const HELM_REGISTRO = 'https://helm.s4sf.net/registro'
-export const HELM_WEB = 'https://helm.s4sf.net'
+export const HELM_REGISTRO = 'https://helmm.app/registro'
+export const HELM_WEB = 'https://helmm.app'
 
 export default [
   {

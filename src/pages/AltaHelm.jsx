@@ -10,7 +10,7 @@
 // valida cada respuesta contra el mismo esquema. Al enviarlo, la agencia recibe
 // un aviso; con el mismo enlace se puede volver, corregir y reenviar.
 //
-// Con `publica` es helm.s4sf.net/alta, sin token: para el negocio que todavía
+// Con `publica` es helmm.app/alta, sin token: para el negocio que todavía
 // no tiene perfil. Primero deja sus datos («Tus datos»), el servidor le abre un
 // alta y le da una llave que se guarda en este navegador (ver altaPublica.js);
 // con ella, las mismas 40 preguntas por action=alta-publica. Le llega a la
@@ -553,7 +553,7 @@ export function VistaAlta({
             </p>
             <p>
               {recordada
-                ? '¿Se te ha olvidado algo? Vuelve a helm.s4sf.net/alta desde este mismo navegador: puedes cambiar lo que sea y enviarlo otra vez.'
+                ? '¿Se te ha olvidado algo? Vuelve a helmm.app/alta desde este mismo navegador: puedes cambiar lo que sea y enviarlo otra vez.'
                 : '¿Se te ha olvidado algo? Puedes cambiarlo y enviarlo otra vez mientras no cierres esta página.'}
             </p>
           </>

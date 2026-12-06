@@ -98,7 +98,7 @@ div.helm-perfil { cursor: default; }
 .helm-perfil--plataforma .helm-perfil-logo img { width: 100%; height: 100%; }
 
 /* Altas recibidas (AltasRecibidas.jsx): las altas del enlace público
-   (helm.s4sf.net/alta), en un modal del tablero, y el cajón de cada una. */
+   (helmm.app/alta), en un modal del tablero, y el cajón de cada una. */
 .helm .helm-altas-num {
   display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 2px;
   border-radius: 999px; background: var(--oro); color: var(--on-accent);

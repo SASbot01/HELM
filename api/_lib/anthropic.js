@@ -10,6 +10,7 @@
 // ./llm.js, que es quien decide cuál de los dos atiende cada petición.
 import Anthropic from '@anthropic-ai/sdk'
 import { exigirSaldo, cobrar, claveHelm } from './creditos.js'
+import { blindarEntrada } from './blindaje.js'
 
 // Modelos que se ofrecen en Ajustes. `esfuerzo` marca los que aceptan
 // `output_config.effort`: en Haiku 4.5 ese parámetro da error, así que no se
@@ -28,6 +29,20 @@ export const MODELOS_CLAUDE = [
     desc: 'Casi lo mismo por menos. Buen equilibrio para el día a día.',
     esfuerzo: true,
   },
+  // Sonnet 5.5 y Haiku 5.5 (21-nov-2026, recorte de gasto): el panel va con
+  // Sonnet 5.5 por defecto y las tareas cortas (ganchos, portadas) con Haiku 5.5.
+  {
+    id: 'claude-sonnet-5-5',
+    label: 'Claude Sonnet 5.5',
+    desc: 'El Sonnet actual: calidad alta a un precio contenido. El de por defecto.',
+    esfuerzo: true,
+  },
+  {
+    id: 'claude-haiku-5-5',
+    label: 'Claude Haiku 5.5',
+    desc: 'El más barato. Para tareas cortas: ganchos, títulos, extraer datos.',
+    esfuerzo: true,
+  },
   {
     id: 'claude-haiku-4-5',
     label: 'Claude Haiku 4.5',
@@ -36,7 +51,7 @@ export const MODELOS_CLAUDE = [
   },
 ]
 
-export const MODELO_POR_DEFECTO = 'claude-opus-5'
+export const MODELO_POR_DEFECTO = 'claude-sonnet-5-5'
 
 export const modeloValido = (id) => MODELOS_CLAUDE.some(m => m.id === id)
 const infoModelo = (id) => MODELOS_CLAUDE.find(m => m.id === id) || null
@@ -183,7 +198,10 @@ export async function claudeTurno({ apiKey, model, system, messages, maxTokens =
     res = await cliente(apiKey).messages.create({
       model: modelo,
       max_tokens: Math.max(Number(maxTokens) || 0, SUELO_MAX_TOKENS),
-      ...(system ? { system } : {}),
+      // El prompt de sistema va cacheado: es lo que se repite entre llamadas
+      // (setter, etiquetado, equipo). Por debajo del mínimo del modelo no se
+      // cachea y no cuesta nada de más.
+      ...(system ? { system: [{ type: 'text', text: String(system), cache_control: { type: 'ephemeral' } }] } : {}),
       messages: mensajes,
       ...(herramientas.length ? { tools: herramientas } : {}),
       // Solo donde el modelo lo acepta. Con herramientas se pide poco esfuerzo:
@@ -249,7 +267,9 @@ export async function claudeTurno({ apiKey, model, system, messages, maxTokens =
  * acierte, el system y las herramientas tienen que llegar idénticos y en el
  * mismo orden.
  */
-export async function claudePaso({ apiKey, model, system, messages, tools, maxTokens = 8000, esfuerzo = 'medium' }) {
+export async function claudePaso({ apiKey, model, system, messages, tools, maxTokens = 8000, esfuerzo = 'medium', clientId }) {
+  // Los tool_result del bucle y lo que escribe el usuario, sin caracteres invisibles (./blindaje.js).
+  messages = await blindarEntrada(messages, { clientId, origen: 'claudePaso' })
   if (model && !modeloValido(model)) console.warn('[claude] modelo desconocido:', model, '— uso', MODELO_POR_DEFECTO)
   const modelo = modeloValido(model) ? model : MODELO_POR_DEFECTO
   const herramientas = traducirHerramientas(tools)

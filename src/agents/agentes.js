@@ -194,9 +194,11 @@ export const AGENTES = [
     key: 'publicador',
     departamento: 'contenido',
     nombre: 'Publicador',
-    resumen: 'Programa y publica en Instagram lo que apruebas, a la hora en que tu público responde.',
-    detalle: 'Necesita el permiso de publicación de Meta. Publica solo lo que tú apruebas.',
-    estado: 'proximo',
+    resumen: 'Publica en Instagram, TikTok, YouTube Shorts y X lo que apruebas, a la hora en que tu público responde.',
+    detalle: 'Publica solo lo que tú apruebas. Se activa por cliente: se le crea su perfil de usuario en Upload-Post (app.upload-post.com/manage-users) y se conectan ahí sus redes.',
+    // Publica de verdad desde el minipc: Instagram con helm-ops/autopub-*,
+    // TikTok, Shorts y X con Upload-Post (helm-ops/xpost-*). Sin panel propio.
+    estado: 'trabaja',
     icono: 'publicar',
   },
   {
