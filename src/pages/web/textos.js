@@ -138,8 +138,8 @@ export const TEXTOS = {
     'faq.2.a': 'El panel funciona igual: ventas, finanzas, CRM, formularios, email y equipo no usan IA. Para trabajar desde el chat te basta tu cuenta de Claude con el conector; la clave solo hace falta para los agentes que trabajan solos.',
     'faq.3.q': '¿Cuántos clientes puedo llevar?',
     'faq.3.a': 'Los que quieras. La licencia es por agencia, no por perfil: cada cliente tiene su perfil, con su equipo y sus permisos.',
-    'faq.4.q': '¿Cómo se paga y se renueva?',
-    'faq.4.a': 'Con tarjeta, por Stripe, y recibes la factura con el IVA incluido. La licencia se renueva cada año; si no quieres seguir, cancelas la renovación cuando quieras.',
+    'faq.4.q': '¿Cómo se paga?',
+    'faq.4.a': 'Con tarjeta, por Stripe, y recibes la factura con el IVA incluido. Cada pago cubre doce meses de HELM para tu agencia.',
 
     'fin.t1': 'Pon a tu agencia',
     'fin.t2': 'al mando.',
@@ -287,8 +287,8 @@ export const TEXTOS = {
     'faq.2.a': 'The panel works just the same: sales, finance, CRM, forms, email and team don’t use AI. To work from the chat, your Claude account with the connector is enough; the key is only needed for agents that work on their own.',
     'faq.3.q': 'How many clients can I run?',
     'faq.3.a': 'As many as you like. The licence is per agency, not per profile: each client gets a profile, with its own team and permissions.',
-    'faq.4.q': 'How do payment and renewal work?',
-    'faq.4.a': 'By card, through Stripe, and you get an invoice with VAT included. The licence renews every year; if you don’t want to continue, cancel the renewal whenever you like.',
+    'faq.4.q': 'How do I pay?',
+    'faq.4.a': 'By card, through Stripe, and you get an invoice with VAT included. Each payment covers twelve months of HELM for your agency.',
 
     'fin.t1': 'Put your agency',
     'fin.t2': 'in command.',
@@ -436,8 +436,8 @@ export const TEXTOS = {
     'faq.2.a': 'Das Panel funktioniert genauso: Verkäufe, Finanzen, CRM, Formulare, E-Mail und Team nutzen keine KI. Für die Arbeit im Chat reicht dein Claude-Konto mit dem Connector; den Schlüssel brauchst du nur für Agenten, die selbstständig arbeiten.',
     'faq.3.q': 'Wie viele Kunden kann ich betreuen?',
     'faq.3.a': 'So viele du willst. Die Lizenz gilt pro Agentur, nicht pro Profil: Jeder Kunde bekommt ein Profil mit eigenem Team und eigenen Rechten.',
-    'faq.4.q': 'Wie wird bezahlt und verlängert?',
-    'faq.4.a': 'Per Karte über Stripe, und du bekommst eine Rechnung inkl. MwSt. Die Lizenz verlängert sich jedes Jahr; wenn du nicht weitermachen willst, kündigst du die Verlängerung jederzeit.',
+    'faq.4.q': 'Wie bezahle ich?',
+    'faq.4.a': 'Per Karte über Stripe, und du bekommst eine Rechnung inkl. MwSt. Jede Zahlung deckt zwölf Monate HELM für deine Agentur ab.',
 
     'fin.t1': 'Bring deine Agentur',
     'fin.t2': 'ans Steuer.',
