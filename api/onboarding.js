@@ -156,7 +156,7 @@ async function archivarBiblia(clientId, kind, title, content) {
 }
 
 // ── Onboarding › Formularios (src/helm/onboarding/formularios.js) ─────────
-// «Tu cliente ideal» y «Tu oferta» se guardan como documentos de la Biblioteca
+// Los formularios de Onboarding se guardan como documentos de la Biblioteca
 // (helm_library, etiqueta onboarding:<key>) desde el panel. Aquí se leen para
 // dos cosas: meterlos en el dossier de la Biblia y dar contexto a la IA cuando
 // propone una respuesta.
@@ -190,11 +190,13 @@ function respuestasLimpias(form, r) {
   return out
 }
 
-const SUGERIR_SISTEMA = `Eres estratega de marketing y ventas. Ayudas a un negocio a definir su
-cliente ideal y su oferta con el método de «$100M Offers» de Alex Hormozi
+const SUGERIR_SISTEMA = `Eres estratega de negocio, marketing y ventas, y mentor de emprendedores.
+Ayudas a un negocio a definir, en este orden, de dónde parte, qué va a vender
+(una cosa, a un cliente, 90 días), su cliente ideal, su oferta y su estrategia
+de contenido. Para la oferta usas el método de «$100M Offers» de Alex Hormozi
 (ecuación del valor: resultado soñado y probabilidad de lograrlo arriba;
-tiempo y esfuerzo abajo) y el de avatar de cliente (nicho concreto, dolor
-con sus palabras, para quién no es).
+tiempo y esfuerzo abajo); para el cliente ideal, nicho concreto, dolor con sus
+palabras y para quién no es; para el contenido, que todo lleve a la oferta.
 
 Reglas:
 · Español de España, frases cortas y concretas, con las palabras del cliente

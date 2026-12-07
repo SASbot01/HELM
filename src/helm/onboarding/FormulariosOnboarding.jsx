@@ -1,5 +1,6 @@
-// HELM — Onboarding › Formularios: «Tu cliente ideal» y «Tu oferta» (30
-// preguntas cada uno, ver ./formularios.js). Se rellenan aquí y sus
+// HELM — Onboarding › Formularios: los cinco, en orden (De dónde partes, Qué
+// vas a vender, Tu cliente ideal, Tu oferta y Tu estrategia de contenido; ver
+// ./formularios.js). Se rellenan aquí y sus
 // respuestas se guardan en la Biblioteca (helm_library, en contexto), que la
 // IA del perfil lee siempre. Con «Actualizar la Biblia» entran también en las
 // dos Biblias, que es lo que leen el resto de agentes.
@@ -20,6 +21,7 @@ import { FORMULARIOS_ONBOARDING, aTexto, deTexto, rellenar, respondida, avisos }
 import './formularios.css'
 
 const etiquetaDe = (f) => `onboarding:${f.key}`
+const QUE_REFUERZA = { partida: 'tu punto de partida', foco: 'tu foco', avatar: 'el cliente ideal', oferta: 'la oferta', estrategia: 'tu estrategia de contenido' }
 const claveBorrador = (clientId, f) => `helm-onb-form:${clientId}:${f.key}`
 
 function leerBorrador(clientId, f) {
@@ -95,16 +97,16 @@ export default function FormulariosOnboarding({ clientId }) {
     <div className="helm-onb-forms">
       <div className="helm-drawer-section" style={{ marginTop: 0 }}>Formularios</div>
       <p className="helm-settings-lead">
-        Primero el cliente ideal y después la oferta. Lo que respondas va a la Biblioteca, que la IA lee siempre que trabaja para este perfil.
+        Van en orden, y cada uno rellena huecos del siguiente: de dónde partes, qué vas a vender, tu cliente ideal, tu oferta y tu estrategia de contenido. Lo que respondas va a la Biblioteca, que la IA lee siempre que trabaja para este perfil.
       </p>
       <div className="helm-onb-cards">
-        {FORMULARIOS_ONBOARDING.map(f => {
+        {FORMULARIOS_ONBOARDING.map((f, i) => {
           const fila = hechos[f.key]
           const n = fila ? contadas(f, respuestasDe[f.key]) : contadas(f, leerBorrador(clientId, f))
           return (
             <button key={f.key} type="button" className="helm-onb-card helm-onbf-card" onClick={() => setAbierto(f)}>
               <div className="helm-onb-card-ico"><ClipboardList size={18} /></div>
-              <h3>{f.titulo}</h3>
+              <h3>{i + 1} · {f.titulo}</h3>
               <p>{f.desc}</p>
               <div className="helm-onbf-card-pie">
                 <span className="helm-onb-card-tag">
@@ -120,7 +122,7 @@ export default function FormulariosOnboarding({ clientId }) {
         <div className="helm-onbf-biblia">
           <BookOpen size={16} />
           <p>
-            {biblia === 'ok' ? 'Biblias actualizadas: los agentes ya trabajan con tu cliente ideal y tu oferta.'
+            {biblia === 'ok' ? 'Biblias actualizadas: los agentes ya trabajan con lo que has definido en estos formularios.'
               : biblia instanceof Error ? `No se pudo actualizar la Biblia: ${biblia.message}`
               : generando ? `Redactando la Biblia de ${biblia === 'empresa' ? 'la empresa' : 'contenido'}… tarda un par de minutos.`
               : 'Para que también los usen el setter, los guiones, las portadas y el resto de agentes, actualiza la Biblia. Si la habías retocado a mano, la versión anterior queda guardada en Archivos.'}
@@ -269,7 +271,7 @@ function RellenarFormulario({ clientId, form, fila, otros, onClose, onGuardado }
 
         {lista.length > 0 && (
           <section className="helm-onbf-avisos">
-            <h4><AlertTriangle size={15} /> Para que {form.key === 'oferta' ? 'la oferta' : 'el cliente ideal'} quede más fuerte</h4>
+            <h4><AlertTriangle size={15} /> Para que {QUE_REFUERZA[form.key] || 'esto'} quede más fuerte</h4>
             <ul>{lista.map(a => <li key={a}>{a}</li>)}</ul>
           </section>
         )}
