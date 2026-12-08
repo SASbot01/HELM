@@ -60,6 +60,7 @@ export const SECCIONES = [
   // negocio no lo apague en Secciones.
   { key: 'avatar', label: 'Avatar de ventas', desc: 'La pestaña del Informe con el cliente tipo, sacado del CRM' },
   { key: 'onboarding', label: 'Onboarding', desc: 'Formularios y Biblia' },
+  { key: 'scaling', label: 'Business Scaling', desc: 'La formación de Laurent Behot, clase a clase con su IA' },
   { key: 'crm', label: 'CRM', desc: 'Contactos y pipeline' },
   // Nadie la trae de serie (no está en DEFAULT_VISIBLE): la ve quien manda en
   // el perfil y a quien se le marque. Mandar o cambiar algo, solo quien manda

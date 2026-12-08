@@ -767,6 +767,33 @@ export const onboardingApi = {
     apiFetch('/api/onboarding?action=sugerir', { method: 'POST', body: { clientId, form, campo, respuestas } }),
 }
 
+// Business Scaling (api/scaling.js): la formación de Laurent Behot, clase a
+// clase con Laurent A.I. El progreso va en helm_onboarding (form 'scaling').
+// subirAudio manda el archivo tal cual (no JSON): solo la plataforma.
+export const scalingApi = {
+  material: () => apiFetch('/api/scaling?action=material'),
+  guardarMaterial: (clase, cambios) => apiFetch('/api/scaling?action=material', { method: 'POST', body: { clase, ...cambios } }),
+  subirAudio: async (clase, archivo) => {
+    const token = localStorage.getItem('bw_admin_jwt')
+    const r = await fetch(`/api/scaling?action=audio&clase=${encodeURIComponent(clase)}&nombre=${encodeURIComponent(archivo.name || '')}`, {
+      method: 'POST',
+      headers: { 'Content-Type': archivo.type || 'audio/mpeg', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: archivo,
+    })
+    const data = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(data?.error || `Error ${r.status}`)
+    return data
+  },
+  chat: (clientId, clase, mensajes, alumno, calc) => apiFetch('/api/scaling?action=chat', { method: 'POST', body: { clientId, clase, mensajes, alumno, calc } }),
+  entregable: (clientId, clase, mensajes, alumno, calc) => apiFetch('/api/scaling?action=entregable', { method: 'POST', body: { clientId, clase, mensajes, alumno, calc } }),
+  guardar: (clientId, clase, titulo, texto) => apiFetch('/api/scaling?action=guardar', { method: 'POST', body: { clientId, clase, titulo, texto } }),
+  dudas: (clientId, mensajes, alumno) => apiFetch('/api/scaling?action=dudas', { method: 'POST', body: { clientId, mensajes, alumno } }),
+  pedirRevision: (clientId, clase, mensaje) => apiFetch('/api/scaling?action=revision', { method: 'POST', body: { clientId, clase, mensaje } }),
+  revisiones: (clientId) => apiFetch(`/api/scaling?action=revisiones&clientId=${clientId}`),
+  alumnos: () => apiFetch('/api/scaling?action=alumnos'),
+  revisar: (id, estado, comentario) => apiFetch('/api/scaling?action=revisar', { method: 'POST', body: { id, estado, comentario } }),
+}
+
 // ── Altas recibidas: el alta pública sin perfil (helmm.app/alta) ───────
 // Un negocio que aún no tiene perfil rellena las 40 preguntas en /alta (sin
 // sesión: src/pages/AltaHelm.jsx). Le llegan a la agencia de ?a=<slug> —sin

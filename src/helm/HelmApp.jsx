@@ -2,7 +2,7 @@
 // Se monta en /admin. Gestiona un perfil (cliente) a la vez, con selector arriba.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { LayoutDashboard, Users, TrendingUp, Wallet, Link2, Settings, Plus, Rocket, Menu, X, Package, UserCog, PhoneCall, Layers, CalendarClock, BookOpen, FileText, Receipt, ShieldCheck, Bot, Sunrise, LayoutGrid, LogOut, Target, Radar, Megaphone, BarChart3, Mail, Factory, Briefcase, Clapperboard, Share2, Instagram as IconoInstagram, Youtube as IconoYoutube, CheckSquare, ClipboardList, MapPinned } from 'lucide-react'
+import { LayoutDashboard, Users, TrendingUp, Wallet, Link2, Settings, Plus, Rocket, Menu, X, Package, UserCog, PhoneCall, Layers, CalendarClock, BookOpen, FileText, Receipt, ShieldCheck, Bot, Sunrise, LayoutGrid, LogOut, Target, Radar, Megaphone, BarChart3, Mail, Factory, Briefcase, Clapperboard, Share2, Instagram as IconoInstagram, Youtube as IconoYoutube, CheckSquare, ClipboardList, MapPinned, ShipWheel } from 'lucide-react'
 import { listClients, createProfile, slugify, usersApi, brandOf, perfilApi, creditosApi } from './lib'
 import { productoActual, seccionDelProducto, seccionSiempre } from './producto'
 import { Modal, Field, Input, Tabs } from './ui'
@@ -14,6 +14,7 @@ import Notificaciones from './Notificaciones'
 import Informe from './views/Informe'
 import Metricas from './views/Metricas'
 import Onboarding from './views/Onboarding'
+import BusinessScaling from './views/BusinessScaling'
 import Agentes from './views/Agentes'
 import MiDia from './views/MiDia'
 import RadarView from './views/Radar.jsx'
@@ -59,6 +60,10 @@ const NAV = [
   // ahora dentro del Informe, en su pestaña: es otra forma de mirar el negocio.
   { key: 'informe', tono: 'oro', label: 'Informe', icon: LayoutDashboard, title: 'Informe', sub: 'Resumen del negocio', C: Informe },
   { key: 'onboarding', tono: 'azul', label: 'Onboarding', icon: Rocket, title: 'Onboarding', sub: 'Alimenta a tu IA y trae tu sistema', C: Onboarding },
+  // Business Scaling (8-dic-2026): «El Método Business Scaling · por Laurent
+  // Behot», la formación de Laurent clase a clase con Laurent A.I. Va justo
+  // debajo de Onboarding en el menú (Conocimiento). api/scaling.js.
+  { key: 'scaling', tono: 'azul', label: 'Business Scaling', icon: ShipWheel, title: 'Business Scaling', sub: 'El Método Business Scaling · por Laurent Behot', C: BusinessScaling },
   { key: 'crm', tono: 'azul', label: 'CRM', icon: Users, title: 'CRM', sub: 'Tus contactos y pipeline', C: Crm },
   // Email marketing: campañas de correo al CRM por la cuenta de Resend del
   // perfil. Va detrás del CRM porque es de donde sale su audiencia.
@@ -172,6 +177,7 @@ const MENU = [
   ] },
   { tono: 'plata', label: 'Conocimiento', items: [
     { id: 'onboarding', label: 'Onboarding', icon: Rocket, hijos: ['onboarding'] },
+    { id: 'scaling', label: 'Business Scaling', icon: ShipWheel, hijos: ['scaling'] },
     { id: 'biblioteca', label: 'Biblioteca', icon: BookOpen, hijos: ['biblioteca'] },
     { id: 'fabrica', label: 'Fábrica', icon: Factory, hijos: ['fabrica'] },
   ] },
