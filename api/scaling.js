@@ -28,7 +28,7 @@ import { applyCors, rateLimit, validateAuth } from './_lib/auth.js'
 import { requireProfileAccess, puedeVerSeccion } from './_lib/access.js'
 import { llmChat } from './_lib/llm.js'
 import {
-  MARCA, FASES, CLASES, claseDe, ETIQUETA, etiquetaDe, calcNumero, calcPrecio, progresoDe,
+  MARCA, FASES, CLASES, claseDe, ETIQUETA, etiquetaDe, calcNumero, calcPrecio, progresoDe, nombreFase,
 } from '../src/helm/scaling/curso.js'
 
 export const SECCION = 'scaling'
@@ -125,10 +125,17 @@ Reglas:
 · Cuando ya tengas lo que hace falta para el entregable, díselo y que pulse
   «Crear mi entregable». No escribas tú el entregable en el chat.`
 
+// El hito de la fase de la clase: Laurent A.I lo tiene presente para decirle
+// al alumno hacia dónde va lo que construye.
+function hitoDe(clase) {
+  const f = FASES.find(x => x.clases.some(c => c.id === clase.id))
+  return f?.hito ? `${f.transversal ? 'Hito del módulo' : 'Hito para avanzar de esta fase'} (${nombreFase(f)}): ${f.hito}` : ''
+}
+
 function sistemaClase(clase, ctx, calc) {
   return [
     VOZ,
-    `---\nCLASE ${clase.id} · ${clase.titulo}\n\nDe qué va: ${clase.resumen}\nHoy hace: ${clase.haces}\nSe lleva: ${clase.llevas}\n\nLo que tienes que sacarle, en este orden (salta lo que ya sepas):\n${clase.pide.map((p, i) => `${i + 1}. ${p}`).join('\n')}\n\nEl entregable será: ${clase.entregable.formato}`,
+    `---\nCLASE ${clase.id} · ${clase.titulo}\n\nDe qué va: ${clase.resumen}\nHoy hace: ${clase.haces}\nSe lleva: ${clase.llevas}\n\nLo que tienes que sacarle, en este orden (salta lo que ya sepas):\n${clase.pide.map((p, i) => `${i + 1}. ${p}`).join('\n')}\n\nEl entregable será: ${clase.entregable.formato}${hitoDe(clase) ? `\n\n${hitoDe(clase)}` : ''}`,
     cifrasCalc(clase, calc),
     ctx ? `---\n${ctx}` : '',
   ].filter(Boolean).join('\n\n')
@@ -212,7 +219,7 @@ async function entregable(body, clientId) {
 function temario() {
   return FASES.map(f => f.pendiente
     ? `Fase ${f.n}: (aún sin clases en la app)`
-    : `Fase ${f.n} · ${f.titulo}\n${f.clases.map(c => `- ${c.id} ${c.titulo}: ${c.resumen} Se lleva: ${c.llevas}`).join('\n')}`).join('\n\n')
+    : `${nombreFase(f)}${f.transversal ? ' (módulo transversal)' : ''}\n${f.clases.map(c => `- ${c.id} ${c.titulo}: ${c.resumen} Se lleva: ${c.llevas}`).join('\n')}${f.hito ? `\nHito: ${f.hito}` : ''}`).join('\n\n')
 }
 
 async function dudas(body, clientId) {

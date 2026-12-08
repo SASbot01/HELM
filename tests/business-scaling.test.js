@@ -53,15 +53,21 @@ describe('curso', () => {
     expect(siguienteDe('0.3').id).toBe('1.1')
     expect(claseDe('9.9')).toBe(null)
   })
-  it('las nueve fases (0 a 8) tienen clases, en orden y sin huecos', async () => {
+  it('las nueve fases (0 a 8) y Mentalidad tienen clases, en orden y con su hito', async () => {
     const { FASES } = await import('../src/helm/scaling/curso.js')
-    expect(FASES.map(f => f.n)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+    expect(FASES.map(f => f.n)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 'M'])
     for (const f of FASES) {
       expect(f.pendiente).toBeFalsy()
-      expect(f.clases.length).toBeGreaterThan(0)
+      expect(f.hito).toBeTruthy()
       f.clases.forEach((c, i) => expect(c.id).toBe(`${f.n}.${i + 1}`))
     }
-    expect(CLASES.length).toBe(40)
+    expect(CLASES.length).toBe(45)
+  })
+  it('Mentalidad no entra en «te toca» ni se encadena tras la 8.4', () => {
+    const todas = Object.fromEntries(CLASES.filter(c => !c.transversal).map(c => [c.id, { hecha: true }]))
+    expect(progresoDe({ clases: todas }).toca).toBe(null)
+    expect(siguienteDe('8.4')).toBe(null)
+    expect(siguienteDe('M.1').id).toBe('M.2')
   })
   it('cada clase trae lo que necesita Laurent A.I', () => {
     for (const c of CLASES) {

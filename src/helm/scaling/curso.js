@@ -11,16 +11,20 @@
 // servidor (api/scaling.js, para el system prompt de cada clase). Sin JSX ni
 // nada del navegador.
 //
-// El índice. Fases 0 y 1: las 11 clases de la app original de claude.ai
-// (con sus audios ya grabados por Laurent). Fases 2 a 8: el «Índice de la
-// mentoría: de experto con ventas a 10.000 € recurrentes» de Laurent
-// (artefacto de claude.ai, 6-dic-2026), clase a clase con sus entregables.
-// Ese índice trae además un módulo transversal de mentalidad (M.1-M.5) que
-// aquí todavía no está. Las claves de clase ('0.1'…) son las que guardan el
-// progreso: no se cambian.
+// El índice: el «Índice de la mentoría: de experto con ventas a 10.000 €
+// recurrentes» de Laurent (artefacto de claude.ai, 6-dic-2026): 40 lecciones,
+// fases 0 a 8 con su hito para avanzar (`hito`) y el módulo transversal de
+// Mentalidad (M.1-M.5, `transversal`: no entra en «te toca»).
+//   · Fases 2 a 8 y Mentalidad: tal cual el índice.
+//   · Fases 0 y 1: se quedan las 11 clases de la app original de claude.ai,
+//     que desglosan las 6 del índice y ya tienen sus audios grabados por
+//     Laurent con esa numeración: índice 0.1 = 0.1 + 0.2 · índice 0.2 = 0.3 ·
+//     índice 1.1 = 1.1 + 1.2 + 1.3 + 1.4 · índice 1.2 = 1.5 · índice 1.3 =
+//     1.6 · índice 1.4 = 1.7 · 1.8 (asistente con IA) es de la app.
+// Las claves de clase ('0.1'…) son las que guardan el progreso: no se cambian.
 //
 // Cada clase:
-//   id, titulo
+//   id, titulo, cuando (opcional, Mentalidad: cuándo se ve)
 //   resumen   → lo que se entiende en esta clase (2-3 frases)
 //   haces     → «Hoy haces»: la acción
 //   llevas    → «Te llevas»: el entregable, en una línea
@@ -41,6 +45,7 @@ export const MARCA = {
 export const FASES = [
   {
     n: 0, titulo: 'Arranque', lema: 'Tu número, tu regla y tu bloque diario',
+    hito: 'Objetivo traducido a actividad diaria y medible.',
     clases: [
       {
         id: '0.1', titulo: 'Bienvenida y la única regla',
@@ -86,6 +91,7 @@ export const FASES = [
   },
   {
     n: 1, titulo: 'Oferta', lema: 'A quién, qué y por cuánto',
+    hito: 'Oferta, precio y roadmap MVP revisados y aprobados en sesión con Laurent.',
     clases: [
       {
         id: '1.1', titulo: 'Resultado, dolor y avatar',
@@ -207,6 +213,7 @@ export const FASES = [
   // títulos, contenido y entregables. Leído el 8-dic-2026.
   {
     n: 2, titulo: 'Funnel', lema: 'A dónde llega la gente',
+    hito: 'El funnel funciona de punta a punta y cada paso tiene su métrica.',
     clases: [
       {
         id: '2.1', titulo: 'Tipos de funnel y cuál elegir',
@@ -262,12 +269,13 @@ export const FASES = [
           'Quién llama a los formularios en menos de 5 minutos y desde dónde.',
           'Qué falló o qué tardó en la prueba de punta a punta.',
         ],
-        entregable: { titulo: 'Mi funnel conectado', formato: 'La palabra clave y el texto del DM automático, el guion de la llamada de los 5 minutos, la secuencia de seguimiento de 7 días (día y mensaje), el checklist de la prueba de punta a punta y la tabla de métricas por paso (visionado, respuesta, agenda) con dónde se mide cada una. Hito: el funnel funciona de punta a punta y cada paso tiene su métrica.' },
+        entregable: { titulo: 'Mi funnel conectado', formato: 'La palabra clave y el texto del DM automático, el guion de la llamada de los 5 minutos, la secuencia de seguimiento de 7 días (día y mensaje), el checklist de la prueba de punta a punta y la tabla de métricas por paso (visionado, respuesta, agenda) con dónde se mide cada una.' },
       },
     ],
   },
   {
     n: 3, titulo: 'Atracción', lema: 'Instagram y YouTube de nicho',
+    hito: '4 semanas seguidas cumpliendo el calendario y los primeros mensajes entrantes desde el contenido.',
     clases: [
       {
         id: '3.1', titulo: 'Estrategia de contenido',
@@ -346,12 +354,13 @@ export const FASES = [
           'Dónde lleva el calendario y dónde apunta las métricas.',
           'Qué piezas ha publicado ya y qué le han traído (mensajes, llamadas).',
         ],
-        entregable: { titulo: 'Mi sistema de contenido', formato: 'El día de grabación por lotes, el calendario de 4 semanas (día, formato, ángulo, CTA y etiqueta de cada pieza) y las columnas del tablero de contenido: pieza, etiqueta, fecha, mensajes, llamadas y clientes. Hito: 4 semanas seguidas cumpliendo el calendario y los primeros mensajes entrantes desde el contenido.' },
+        entregable: { titulo: 'Mi sistema de contenido', formato: 'El día de grabación por lotes, el calendario de 4 semanas (día, formato, ángulo, CTA y etiqueta de cada pieza) y las columnas del tablero de contenido: pieza, etiqueta, fecha, mensajes, llamadas y clientes.' },
       },
     ],
   },
   {
     n: 4, titulo: 'Conversaciones', lema: 'Buscar, atender y agendar a diario',
+    hito: '20 conversaciones nuevas al día durante 2 semanas seguidas y las primeras llamadas en agenda.',
     clases: [
       {
         id: '4.1', titulo: 'Mercado cálido primero',
@@ -416,12 +425,13 @@ export const FASES = [
           'En qué punto se le quedan las conversaciones.',
           'Qué tono usa en los seguimientos y qué le parece demasiado insistente.',
         ],
-        entregable: { titulo: 'Cualificación y seguimiento', formato: 'Las tres preguntas de cualificación con su orden y su transición, el mensaje con el activo del funnel, el mensaje con el enlace de agenda y la cadena de 7 seguimientos (día y texto, marcando cuáles van en nota de voz). Hito: 20 conversaciones nuevas al día durante 2 semanas seguidas y las primeras llamadas en agenda.' },
+        entregable: { titulo: 'Cualificación y seguimiento', formato: 'Las tres preguntas de cualificación con su orden y su transición, el mensaje con el activo del funnel, el mensaje con el enlace de agenda y la cadena de 7 seguimientos (día y texto, marcando cuáles van en nota de voz).' },
       },
     ],
   },
   {
     n: 5, titulo: 'Llamada y cierre', lema: 'Diagnóstico, objeciones y cobro',
+    hito: 'Primer cliente cobrado antes de la semana 8.',
     clases: [
       {
         id: '5.1', titulo: 'La llamada de diagnóstico',
@@ -473,12 +483,13 @@ export const FASES = [
           'La transcripción o el resumen de una llamada que no cerró (puede pegarla aquí).',
           'Qué hace con quien no cerró.',
         ],
-        entregable: { titulo: 'Revisión semanal de llamadas', formato: 'Llamadas hechas, cierres y tasa de cierre; por cada llamada perdida, en qué fase se perdió y qué cambiar; la mejora de la semana (una sola) y el seguimiento a quien no cerró. Hito: primer cliente cobrado antes de la semana 8.' },
+        entregable: { titulo: 'Revisión semanal de llamadas', formato: 'Llamadas hechas, cierres y tasa de cierre; por cada llamada perdida, en qué fase se perdió y qué cambiar; la mejora de la semana (una sola) y el seguimiento a quien no cerró.' },
       },
     ],
   },
   {
     n: 6, titulo: 'Entrega', lema: 'Onboarding 48 h, entrega y testimonios',
+    hito: 'Primer caso de éxito documentado y publicado.',
     clases: [
       {
         id: '6.1', titulo: 'Onboarding en 48 horas',
@@ -517,12 +528,13 @@ export const FASES = [
           'Cómo estaba antes y cómo está ahora, con cifras si las hay.',
           'Qué le ofrecería para renovar y cómo pediría referidos.',
         ],
-        entregable: { titulo: 'Mi primer caso de éxito', formato: 'El guion de la grabación del testimonio (antes, qué hizo, después, para quién lo recomienda), el caso escrito para publicar, dos piezas de contenido que salen de él, el mensaje para ofrecer la renovación y el mensaje para pedir referidos. Hito: primer caso de éxito documentado y publicado.' },
+        entregable: { titulo: 'Mi primer caso de éxito', formato: 'El guion de la grabación del testimonio (antes, qué hizo, después, para quién lo recomienda), el caso escrito para publicar, dos piezas de contenido que salen de él, el mensaje para ofrecer la renovación y el mensaje para pedir referidos.' },
       },
     ],
   },
   {
     n: 7, titulo: 'Recurrencia', lema: 'Ciclos mensuales, productizar y medir',
+    hito: '2 ventas al mes durante 2 meses seguidos.',
     clases: [
       {
         id: '7.1', titulo: 'El ciclo de venta mensual',
@@ -561,12 +573,13 @@ export const FASES = [
           'Reembolsos del mes y cuántos clientes han conseguido el resultado.',
           'Qué cree que ha fallado.',
         ],
-        entregable: { titulo: 'Mi revisión mensual', formato: 'Una tabla por capas en orden (conversaciones, agenda, asistencia, cierre, entrega) con la cifra del mes, la tasa y si está sana; reembolsos (sano por debajo del 5 %) y tasa de éxito (sana por encima del 30 %); la primera capa que falla, y una sola mejora para el mes que viene. Hito: 2 ventas al mes durante 2 meses seguidos.' },
+        entregable: { titulo: 'Mi revisión mensual', formato: 'Una tabla por capas en orden (conversaciones, agenda, asistencia, cierre, entrega) con la cifra del mes, la tasa y si está sana; reembolsos (sano por debajo del 5 %) y tasa de éxito (sana por encima del 30 %); la primera capa que falla, y una sola mejora para el mes que viene.' },
       },
     ],
   },
   {
     n: 8, titulo: 'Escala', lema: 'Ticket, funnel con casos, setter y ads',
+    hito: '10.000 € facturados en un mes, y repetido el mes siguiente.',
     clases: [
       {
         id: '8.1', titulo: 'Subir el ticket',
@@ -618,18 +631,95 @@ export const FASES = [
           'Cuánto puede invertir al mes en anuncios.',
           'Cuánto le cuesta hoy una conversación (si lo sabe).',
         ],
-        entregable: { titulo: 'Mi campaña de anuncios', formato: 'El reel elegido y por qué, la configuración de la campaña (objetivo, público, 50 € al día), cómo se mide el coste por conversación y el umbral a partir del cual se pausa o se escala. Hito de cierre: 10.000 € facturados en un mes, y repetido el mes siguiente.' },
+        entregable: { titulo: 'Mi campaña de anuncios', formato: 'El reel elegido y por qué, la configuración de la campaña (objetivo, público, 50 € al día), cómo se mide el coste por conversación y el umbral a partir del cual se pausa o se escala.' },
+      },
+    ],
+  },
+  // Mentalidad: módulo transversal del índice. M.1, M.2 y M.3 se ven en la
+  // semana 1; M.4 antes de la fase 4 y M.5 en la semana 4. No entra en
+  // «te toca» (lo marca el recorrido 0-8): se abre cuando hace falta.
+  {
+    n: 'M', titulo: 'Mentalidad', lema: 'Acompaña todo el recorrido', transversal: true,
+    hito: 'Los cinco entregables en el manual del negocio.',
+    clases: [
+      {
+        id: 'M.1', titulo: 'Por qué te boicoteas', cuando: 'Semana 1',
+        resumen: 'El cerebro busca seguridad y ahorrar energía: la procrastinación es huir de una emoción, no un problema de agenda. Los patrones del experto: formarse en vez de vender, pulir sin lanzar, bajar el precio por miedo y esperar al perfil perfecto.',
+        haces: 'Detectar tus tres patrones de autosabotaje y escribir qué harás cuando aparezcan.',
+        llevas: 'Tu mapa de autosabotaje con su plan «si pasa X, hago Y».',
+        pide: [
+          'Qué tarea importante lleva tiempo aplazando y qué hace en su lugar.',
+          'Cuál de los patrones reconoce: formarse en vez de vender, pulir sin lanzar, bajar el precio por miedo, esperar al perfil perfecto.',
+          'Qué siente justo antes de aplazar (miedo a qué, vergüenza de qué).',
+        ],
+        entregable: { titulo: 'Mi mapa de autosabotaje', formato: 'Sus 3 patrones de autosabotaje, cada uno con: cómo aparece (la señal concreta), qué emoción esconde y su plan «si pasa X, hago Y» con una acción de menos de 5 minutos.' },
+      },
+      {
+        id: 'M.2', titulo: 'Disciplina: sistemas, no fuerza de voluntad', cuando: 'Semana 1',
+        resumen: 'La motivación llega después de actuar. Lo que sostiene el ritmo es un sistema: un hueco fijo, un entorno que lo pone fácil, un mínimo diario que nunca se rompe y la regla de no fallar dos días seguidos.',
+        haces: 'Fijar tu mínimo diario innegociable y empezar tu racha.',
+        llevas: 'Tu mínimo diario innegociable y la columna de racha en tu hoja.',
+        usa: ['0.3'],
+        pide: [
+          'Cuál es la acción mínima que, hecha cada día, le acerca a su número (por pequeña que sea).',
+          'Qué en su entorno le distrae o le frena y cómo lo va a quitar.',
+          'Qué hará el día que no le apetezca nada.',
+        ],
+        entregable: { titulo: 'Mi mínimo diario', formato: 'El mínimo diario innegociable en una frase, el hueco fijo en el que va, los cambios de entorno, la regla de no fallar dos días seguidos y la columna de racha para su hoja de seguimiento (fecha, hecho sí/no, racha).' },
+      },
+      {
+        id: 'M.3', titulo: 'De experto a empresario', cuando: 'Semana 1',
+        resumen: 'Pasar de «soy bueno en mi oficio» a «tengo un negocio que vende mi oficio» y actuar hoy como quien ya factura 10.000 €. La ley de la asunción, traducida siempre a conducta, junto al obstáculo principal y su plan.',
+        haces: 'Escribir la carta de tu yo del mes 12 y sacar de ella tres conductas diarias.',
+        llevas: 'Tu carta desde el mes 12, en presente, con 3 conductas diarias que empiezas hoy.',
+        usa: ['0.1'],
+        pide: [
+          'Cómo es un día suyo cuando ya factura su objetivo: qué hace, qué ya no hace.',
+          'Qué decisiones tomaría hoy esa persona que él todavía no toma.',
+          'Cuál es su obstáculo principal y qué haría con él la versión del mes 12.',
+        ],
+        entregable: { titulo: 'Carta desde el mes 12', formato: 'Una carta en primera persona y en presente, escrita desde el mes 12 con el objetivo cumplido (máximo 250 palabras), y debajo: las 3 conductas diarias que empieza hoy, el obstáculo principal y su plan.' },
+      },
+      {
+        id: 'M.4', titulo: 'Vender sin miedo', cuando: 'Antes de la fase 4',
+        resumen: 'El miedo a molestar, al rechazo y a cobrar caro. Vender es ayudar a alguien a decidir: quien no ofrece su ayuda deja a la otra persona con el problema.',
+        haces: 'Escribir a 10 personas de tu mercado cálido en 48 horas y decir tu precio en voz alta.',
+        llevas: '10 mensajes enviados, lo que temías frente a lo que pasó y tu precio dicho en voz alta.',
+        usa: ['1.7'],
+        pide: [
+          'Qué teme exactamente que pase si escribe o si dice su precio.',
+          'A qué 10 personas de su mercado cálido puede escribir.',
+          'Cómo dice hoy su precio (y si le tiembla la voz).',
+        ],
+        entregable: { titulo: 'Vender sin miedo', formato: 'El mensaje para las 10 personas del mercado cálido, una tabla de dos columnas «lo que temía / lo que pasó» para rellenar en las 48 horas, y la frase exacta con la que dirá su precio en voz alta (para grabarla en un audio).' },
+      },
+      {
+        id: 'M.5', titulo: 'El valle', cuando: 'Semana 4',
+        resumen: 'Entre las semanas 3 y 8 se trabaja sin ver ventas, y es cuando más alumnos abandonan. Hay indicadores que sí muestran progreso antes de la primera venta.',
+        haces: 'Preparar tu plan del valle para no tirar la toalla.',
+        llevas: 'Tu plan del valle con la proyección, tus indicadores y tu compañero de aviso.',
+        usa: ['0.2'],
+        pide: [
+          'En qué semana está y qué ha hecho hasta ahora (mensajes, conversaciones, llamadas).',
+          'Qué le haría tirar la toalla.',
+          'A quién de la comunidad puede avisar antes de abandonar.',
+        ],
+        entregable: { titulo: 'Mi plan del valle', formato: 'La proyección semana a semana hasta la 8 con el valle marcado, los indicadores de progreso que sí puede medir ya (mensajes, respuestas, conversaciones, llamadas) con su cifra de hoy y su meta, y el compañero al que avisará antes de tirar la toalla y qué le dirá.' },
       },
     ],
   },
 ]
 
-export const CLASES = FASES.flatMap(f => f.clases.map(c => ({ ...c, fase: f.n })))
+export const CLASES = FASES.flatMap(f => f.clases.map(c => ({ ...c, fase: f.n, transversal: Boolean(f.transversal) })))
 export const claseDe = (id) => CLASES.find(c => c.id === id) || null
+// La siguiente dentro de su recorrido: de 8.4 no se salta a Mentalidad.
 export const siguienteDe = (id) => {
   const i = CLASES.findIndex(c => c.id === id)
-  return i >= 0 ? CLASES[i + 1] || null : null
+  const sig = i >= 0 ? CLASES[i + 1] || null : null
+  return sig && sig.transversal === CLASES[i].transversal ? sig : null
 }
+// «Fase 3 · Atracción» o, para el módulo transversal, «Mentalidad».
+export const nombreFase = (f) => f ? (f.transversal ? f.titulo : `Fase ${f.n} · ${f.titulo}`) : ''
 
 // Las etiquetas con las que un entregable vive en la Biblioteca.
 export const ETIQUETA = 'scaling'
@@ -664,7 +754,7 @@ export function calcPrecio(v = {}) {
 export function progresoDe(estado) {
   const clases = estado?.clases || {}
   const hechas = CLASES.filter(c => clases[c.id]?.hecha)
-  const toca = CLASES.find(c => !clases[c.id]?.hecha) || null
+  const toca = CLASES.find(c => !c.transversal && !clases[c.id]?.hecha) || null
   const porFase = FASES.map(f => ({
     n: f.n, total: f.clases.length, hechas: f.clases.filter(c => clases[c.id]?.hecha).length,
   }))

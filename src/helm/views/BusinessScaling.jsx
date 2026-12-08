@@ -20,12 +20,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Sun, Map as IconoRuta, MessageCircleQuestion, Briefcase, Users, ArrowLeft, ArrowRight, Check, Loader2, Mic, MicOff,
-  Send, Sparkles, FileDown, Pencil, Upload, Trash2, Headphones, CheckCircle2, Clock, AlertTriangle, BookOpen, Eye, PenLine, Lock,
+  Send, Sparkles, FileDown, Pencil, Upload, Trash2, Headphones, CheckCircle2, Clock, AlertTriangle, BookOpen, Eye, PenLine, Lock, Flag,
 } from 'lucide-react'
 import { supabase, getOnboarding, saveOnboardingDraft, scalingApi } from '../lib'
 import { Modal, FormNote } from '../ui'
 import {
-  MARCA, FASES, CLASES, claseDe, siguienteDe, progresoDe, ETIQUETA,
+  MARCA, FASES, CLASES, claseDe, siguienteDe, progresoDe, ETIQUETA, nombreFase,
   calcNumero, calcPrecio, CALC_NUMERO_DEFECTO, CALC_PRECIO_DEFECTO,
 } from '../scaling/curso'
 import { abrirPDF, mdAHtml } from '../scaling/pdf'
@@ -351,7 +351,7 @@ function Clase({ clientId, clase, estado, cambiaClase, alumno, entregable, onEnt
     <div className="bs-clase">
       <button type="button" className="bs-volver" onClick={onVolver}><ArrowLeft size={15} /> Ruta</button>
       <div className="bs-clase-cab">
-        <span className="bs-eyebrow">Fase {clase.fase} · {fase?.titulo}</span>
+        <span className="bs-eyebrow">{nombreFase(fase)}{clase.cuando ? ` · ${clase.cuando}` : ''}</span>
         <h2><span className="bs-num">{clase.id}</span> {clase.titulo}</h2>
       </div>
 
@@ -442,8 +442,8 @@ function Ruta({ estado, material, onAbrir, alumno, editar }) {
   return (
     <div className="bs-ruta">
       <Escala objetivo={alumno.objetivo} hechas={p.hechas} total={p.total} />
-      {FASES.map(f => (
-        <section key={f.n} className={'bs-fase' + (f.pendiente ? ' pendiente' : '')}>
+      {[...FASES.filter(f => !f.transversal), ...FASES.filter(f => f.transversal)].map(f => (
+        <section key={f.n} className={'bs-fase' + (f.pendiente ? ' pendiente' : '') + (f.transversal ? ' transversal' : '')}>
           <div className="bs-fase-cab">
             <span className="bs-fase-n">{f.n}</span>
             <div><h3>{f.pendiente ? `Fase ${f.n}` : f.titulo}</h3><p>{f.lema}</p></div>
@@ -460,12 +460,14 @@ function Ruta({ estado, material, onAbrir, alumno, editar }) {
                     <span className="bs-fila-n">{hecha ? <Check size={13} /> : c.id}</span>
                     <span className="bs-fila-t">{c.titulo}</span>
                     {material[c.id]?.audio_url ? <Headphones size={14} className="bs-fila-ico" /> : (editar && <small className="bs-sin-audio">sin audio</small>)}
+                    {c.cuando && !hecha && <small className="bs-sin-audio">{c.cuando}</small>}
                     {toca && <em>Te toca</em>}
                   </button>
                 )
               })}
             </div>
           )}
+          {f.hito && <p className="bs-hito"><Flag size={13} /> <b>{f.transversal ? 'Hito' : 'Hito para avanzar'}:</b> {f.hito}</p>}
         </section>
       ))}
     </div>
@@ -605,7 +607,7 @@ function MiNegocio({ estado, entregables, onAbrir, alumno }) {
         if (!suyos.length) return null
         return (
           <section key={f.n} className="bs-negocio-fase">
-            <h4>Fase {f.n} · {f.titulo}</h4>
+            <h4>{nombreFase(f)}</h4>
             {suyos.map(c => (
               <div key={c.id} className="bs-fila">
                 <span className="bs-fila-n">{c.id}</span>
