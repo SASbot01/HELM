@@ -53,6 +53,16 @@ describe('curso', () => {
     expect(siguienteDe('0.3').id).toBe('1.1')
     expect(claseDe('9.9')).toBe(null)
   })
+  it('las nueve fases (0 a 8) tienen clases, en orden y sin huecos', async () => {
+    const { FASES } = await import('../src/helm/scaling/curso.js')
+    expect(FASES.map(f => f.n)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+    for (const f of FASES) {
+      expect(f.pendiente).toBeFalsy()
+      expect(f.clases.length).toBeGreaterThan(0)
+      f.clases.forEach((c, i) => expect(c.id).toBe(`${f.n}.${i + 1}`))
+    }
+    expect(CLASES.length).toBe(40)
+  })
   it('cada clase trae lo que necesita Laurent A.I', () => {
     for (const c of CLASES) {
       expect(c.pide.length).toBeGreaterThan(0)

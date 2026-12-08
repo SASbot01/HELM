@@ -424,4 +424,4 @@ export default async function handler(req, res) {
 }
 
 // Para las pruebas.
-export const _interno = { separaTitulo, alternados, mensajesLimpios, sistemaClase, CLASES }
+export const _interno = { separaTitulo, alternados, mensajesLimpios, sistemaClase, CLASES, chatClase, entregable, dudas, temario }
