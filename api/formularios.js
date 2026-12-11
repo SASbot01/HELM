@@ -387,13 +387,13 @@ export default async function handler(req, res) {
 
     if (email && !fichaDelEnlace) {
       const { data } = await supabase.from('crm_contacts')
-        .select('id, email, phone, instagram, company')
+        .select('id, email, phone, instagram, company, pipeline_id, status')
         .eq('client_id', client.id).eq('email', email).limit(1)
       contacto = data?.[0] || null
     }
     if (!contacto && !fichaDelEnlace && telCola.length >= 9) {
       const { data } = await supabase.from('crm_contacts')
-        .select('id, email, phone, instagram, company')
+        .select('id, email, phone, instagram, company, pipeline_id, status')
         .eq('client_id', client.id).not('phone', 'is', null).limit(5000)
       contacto = (data || []).find(c => cola(c.phone) === telCola) || null
     }
@@ -411,6 +411,13 @@ export default async function handler(req, res) {
       if (!contacto.phone && telefono) { patch.phone = telefono; patch.whatsapp = telefono }
       if (!contacto.instagram && instagram) patch.instagram = instagram
       if (!contacto.company && empresa) patch.company = empresa
+      // 11-dic-2026: un formulario con embudo propio (p. ej. el «Leadmagnet» de Elena)
+      // lleva a ese embudo a quien ya existía pero sigue de lead, sin avanzar. Quien
+      // ya está más adelante en su embudo no se mueve.
+      if (form?.pipeline_id && contacto.pipeline_id !== form.pipeline_id && (!contacto.status || contacto.status === 'lead')) {
+        const destino = await destinoDe(form)
+        if (destino.pipelineId) { patch.pipeline_id = destino.pipelineId; patch.status = destino.stage }
+      }
       await supabase.from('crm_contacts').update(patch).eq('id', contactId)
     } else {
       // A qué embudo entra. El formulario lo decide; si no lo dice, se queda
